@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "records": [
+	{
+	  "id": "scene.menu",
+	  "path": "res://scenes/ui/menu.tscn"
+	},
+	{
+	  "id": "scene.preview",
+	  "path": "res://scenes/world/preview.tscn",
+	  "refs": [
+        "location.pine"
+	  ]
+	},
+	{
+	  "id": "location.pine",
+	  "fields": {
+		"name": "Bến Thông",
+		"theme": "forest",
+		"seed": 3508,
+		"terrain_version": 1
+	  }
+	},
+	{
+	  "id": "block.pine",
+	  "fields": {
+		"material": "wood"
+	  }
+	},
+	{
+	  "id": "item.pine",
+	  "fields": {
+		"stack": 64
+	  },
+	  "refs": [
+        "block.pine"
+	  ]
+	},
+	{
+	  "id": "building.cabin",
+	  "refs": [
+        "item.pine"
+	  ]
+	},
+	{
+	  "id": "npc.smith",
+	  "fields": {
+		"occupation": "smith"
+	  },
+	  "refs": [
+        "building.cabin"
+	  ]
+	},
+	{
+	  "id": "quest.ore",
+	  "refs": [
+        "npc.smith"
+	  ]
+	}
+  ]
+}

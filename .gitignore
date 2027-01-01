@@ -1,0 +1,12 @@
+.godot/
+.import/
+.idea/
+export_credentials.cfg
+build/
+*.tmp
+*.log
+*.exe
+*.pck
+*.zip
+*.pfx
+*.key

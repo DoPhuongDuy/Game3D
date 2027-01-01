@@ -1,0 +1,135 @@
+extends RefCounted
+## Đồng hồ chạy theo giây. Tách thời điểm chạm khỏi số khung hình của máy.
+const Gear = preload("res://scripts/player/equipment.gd")
+const Mine = preload("res://scripts/player/actions/mining.gd")
+const Punch = preload("res://scripts/player/actions/punch.gd")
+const REST := [0.0,Vector3.ZERO,Vector3.ZERO,-41.25,0,0.0,0]
+const END := [1.0,Vector3.ZERO,Vector3.ZERO,-41.25,0,0.0,0]
+const DEG := PI/180.0
+var kind := ""
+var title := ""
+var index := 0
+var keys := []
+var duration := 0.0
+var progress := 1.0
+var contact := 0.0
+var queued := false
+var chain_time := 0.0
+var aim := 0.0
+var lift := 0.0
+## Khoảnh khắc khựng ngay sau điểm chạm: đòn gần như đứng lại vài khung
+## hình như vừa va vào vật cứng, rồi mới vung theo đà. Tạo cảm giác có lực.
+const HITSTOP := 0.055
+const STALL_RATE := 0.12
+var stall := 0.0
+
+
+func begin(hand: String, number: int, direction: float, height := 0.0) -> void:
+	kind = hand
+	index = number
+	aim = direction
+	lift = height
+	progress = 0.0
+	queued = false
+	chain_time = 0.0
+	stall = 0.0
+	var weapon := Gear.weapon(hand)
+	if weapon:
+		keys = weapon.moves[index]
+		duration = weapon.seconds[index]
+		title = weapon.names[index]
+		contact = weapon.contact
+	elif hand=="pick":
+		keys = Mine.KEYS
+		duration = 0.82
+		title = "Đào mỏ"
+		contact = 0.64
+	else:
+		keys = Punch.KEYS
+		duration = 0.5
+		title = "Đấm"
+		contact = 0.56
+
+
+func cancel() -> void:
+	progress = 1.0
+	chain_time = 0.0
+	queued = false
+
+
+## Khoảng đệm sau đòn cho phép bấm tiếp dù vừa thu kiếm về.
+func advance(dt: float) -> bool:
+	if progress>=1.0:
+		chain_time = maxf(0.0,chain_time-dt)
+		return false
+	var old := progress
+	var slowed := minf(stall,dt)
+	stall -= slowed
+	progress = minf(1.0,progress+(dt-slowed+slowed*STALL_RATE)/duration)
+	var weapon := Gear.weapon(kind)
+	if progress>=1.0 and weapon and index+1<weapon.moves.size(): chain_time=0.32
+	var touched := old<contact and progress>=contact
+	if touched: stall = HITSTOP
+	return touched
+
+
+## Nội suy giữa hai tư thế liền kề. Giữ vận tốc khi đi qua cung đánh nhanh.
+func pose(body: Node3D) -> void:
+	var a := REST
+	var b := END
+	for frame in keys:
+		if progress<=frame[0]:
+			b = frame
+			break
+		a = frame
+	var t := inverse_lerp(float(a[0]),float(b[0]),progress)
+	# Lấy đà và thu tay thì mềm. Đoạn chém tăng tốc dồn vào điểm chạm, đoạn
+	# theo đà sau đó hãm dần, nên lực tập trung vào một khoảnh khắc.
+	if a==REST or b==END: t=smoothstep(0.0,1.0,t)
+	elif float(a[0])<contact and float(b[0])>=contact-0.001: t=t*t
+	elif float(a[0])>=contact-0.001: t=1.0-(1.0-t)*(1.0-t)
+	else: t=smoothstep(0.0,1.0,t)
+	var weight := t if a==REST else (1.0-t if b==END else 1.0)
+	var bend: Vector3 = a[1].lerp(b[1],t)
+	var arm: Vector3 = a[2].lerp(b[2],t)
+	# Mục tiêu cao hơn mặt đất cần điểm dừng của tay cao hơn.
+	arm.x -= lift*weight*smoothstep(0.40,0.64,progress)
+	var knee := lerpf(a[5],b[5],t)
+	var step := lerpf(a[6],b[6],t)*DEG
+	# Ghi vào khung khớp mềm. Lò xo cứng giữ đúng nhịp chạm, còn lúc bắt
+	# đầu và thu tay thì nối mượt với dáng đi thay vì nhảy về tư thế nghỉ.
+	var rig = body.rig
+	var waist := Vector3.UP*19
+	var torso := bend*DEG
+	var hip_drop := 18.0*(1.0-cos(step)) + knee
+	# Độ chùng gối chia cho đùi và cẳng chân để hông hạ mà bàn chân vẫn bám đất.
+	var crouch := acos(clampf(1.0-knee/18.0,-1.0,1.0))
+	rig.aim("torso",torso,waist-Basis.from_euler(torso)*waist+Vector3(0,-knee,step*4))
+	rig.aim("head",Vector3(-torso.x*0.45,-torso.y*0.55,-torso.z*0.5))
+	rig.aim("arm_r",arm*DEG)
+	rig.aim("fore_r",Vector3(-0.08*weight,0,0))
+	rig.aim("arm_l",Vector3(lerpf(a[4],b[4],t)*DEG,0,0.19*weight))
+	rig.aim("fore_l",Vector3(-0.35*weight,0,0))
+	# Chân trước gánh phần lớn độ chùng như thế lao tới, chân sau gần thẳng.
+	for i in 2:
+		var side := "r" if i==0 else "l"
+		var angle := step if i==0 else -step
+		var bent := crouch*(1.0 if angle<0.0 else 0.35)
+		var splay := (-0.13 if i==0 else 0.13)*weight
+		rig.aim("leg_"+side,Vector3(angle-bent,0,splay),Vector3(0,-hip_drop,0))
+		rig.aim("shin_"+side,Vector3(bent*2.0,0,0))
+	# Cổ tay nghiêng cán theo khung hình, đồng thời xoay cán để lưỡi hoặc mũi
+	# cuốc chĩa đúng hướng đòn: chém ngang giữ lưỡi nằm, bổ và đâm dựng lưỡi.
+	if body.grip:
+		var hold: Vector3 = body.hold_pose()
+		var from := hold.x if a==REST else float(a[3])*DEG
+		var to := hold.x if b==END else float(b[3])*DEG
+		body.grip.rotation = Vector3(lerpf(from,to,t),0,hold.z*(1.0-weight))
+		body.hand_item.rotation.y = lerpf(hold.y,roll(),weight)
+
+
+## Góc xoay cán của đòn hiện tại. Cuốc luôn bổ dọc nên mũi cuốc chĩa xuống.
+func roll() -> float:
+	var weapon := Gear.weapon(kind)
+	if weapon and index<weapon.rolls.size(): return float(weapon.rolls[index])
+	return PI/2 if kind=="pick" or not weapon else 0.0

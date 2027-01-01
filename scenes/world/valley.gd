@@ -9,6 +9,7 @@ const Lamp = preload("res://scripts/interaction/bridge_lamp.gd")
 const LandingShadow = preload("res://scripts/rendering/landing_shadow.gd")
 const CameraRig = preload("res://scripts/rendering/iso_camera.gd")
 const Tool = preload("res://scripts/voxel/block_tool.gd")
+const Modes = preload("res://scripts/modes/modes.gd")
 signal notice(text: String)
 var map: World
 var view := Renderer.new()
@@ -24,6 +25,7 @@ var sun := DirectionalLight3D.new()
 var water := MeshInstance3D.new()
 var waves := ShaderMaterial.new()
 var is_menu := false
+var env: Environment
 
 
 ## Đọc seed từ Registry giai đoạn 1. Menu minh họa luôn dùng dữ liệu tạm,
@@ -33,6 +35,7 @@ func _ready() -> void:
 	var folder := "user://worlds/pine_v%d_%d" % [int(fields.terrain_version),int(fields.seed)]
 	if is_menu or "--test" in OS.get_cmdline_user_args(): folder = ""
 	map = World.new(int(fields.seed),folder)
+	map.ignore_locks = Modes.current().ignores_locks()
 	map.storage_issue.connect(_report)
 	_lighting()
 	# Khởi tạo mặt nước và lưới trước vì lần nạp đầu phát window_changed ngay.
@@ -93,7 +96,9 @@ func _sync_lamps(_cell := Vector3i.ZERO) -> void:
 
 ## Ánh sáng và bóng đổ dùng thiết lập đã lưu ở giai đoạn 1.
 func _lighting() -> void:
-	var env := Environment.new()
+	env = Environment.new()
+	env.adjustment_enabled = true
+	env.adjustment_brightness = Settings.read("brightness") / 100.0
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("fbf8ef")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -115,6 +120,8 @@ func _lighting() -> void:
 
 func _setting_changed(key: String,value: Variant) -> void:
 	if key == "shadows": sun.shadow_enabled = value
+	if key == "brightness": env.adjustment_brightness = value / 100.0
+	if key == "game_mode": map.ignore_locks = Modes.at(value).ignores_locks()
 	# Trong lúc tạm dừng chỉ nhớ lựa chọn cuối. Khi tiếp tục, focus sẽ
 	# tự tính phần cần nạp hoặc dỡ dù người chơi vẫn đứng cùng một cột.
 	if key == "radius" and not is_menu: view.requested_radius = value
@@ -177,7 +184,11 @@ func _update_view(delta: float) -> void:
 		feet = player.position + Vector3.UP * player.avatar.position.y
 		view.focus(Vector2i(floori(feet.x),floori(feet.z)) / World.CHUNK)
 	camera.track(view.center,feet,delta)
-	if player: player.yaw = camera.yaw
+	if player:
+		player.yaw = camera.yaw
+		# Góc nhìn thứ nhất ẩn thân mình, thân vẫn quay theo hướng nhìn.
+		player.first_person = camera.first_person
+		player.avatar.visible = not camera.first_person and Modes.current().shows_body()
 	frame.visible = camera.wide and not is_menu
 	view.ground.set_shader_parameter("show_grid",camera.wide)
 	waves.set_shader_parameter("show_grid",camera.wide)

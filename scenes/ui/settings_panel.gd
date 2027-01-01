@@ -1,135 +1,208 @@
 extends RefCounted
-## Hai trang dùng chung hàm vẽ của Showcase. Lớp này chỉ đổi cài đặt,
-## Settings chịu trách nhiệm kiểm tra giá trị và lưu cấu hình xuống đĩa.
+## Khung màn cài đặt. Các trang (chính, Đồ họa, Điều khiển, Phím tắt, Âm
+## thanh) là thành phần ghép vào PAGES; khung này cho chúng dùng chung cách
+## dựng nút, thanh trượt, nút Mặc định/Xong, bắt phím và lưu. Settings kiểm
+## tra, lưu xuống đĩa và áp dụng ngay.
 const INK := Color("153e3e")
-const MUTED := Color("4a6962")
+const PAPER := Color("fffaf0")
+const MUTED := Color("cfe3da")
+const LEFT_X := 330
+const RIGHT_X := 650
+const WIDE := 620
+const HALF := 300
+const ROW := 52
+const TOP := 150
 var page: Node
-var graphics := true
+## root, video, controls, keys, audio
+var view := "root"
 var status: Label
+var waiting := ""
+var catcher: Catcher
+## Các trang ghép vào khung cài đặt, theo tên trang.
+var PAGES := {
+	"root": preload("res://scenes/ui/settings_pages/root_page.gd").new(),
+	"video": preload("res://scenes/ui/settings_pages/video_page.gd").new(),
+	"controls": preload("res://scenes/ui/settings_pages/controls_page.gd").new(),
+	"keys": preload("res://scenes/ui/settings_pages/keys_page.gd").new(),
+	"audio": preload("res://scenes/ui/settings_pages/audio_page.gd").new(),
+}
 
 
-## Dùng chung bảng ở menu chính và khi tạm dừng. Mỗi lần đổi trang chỉ dựng
-## nút của trang được chọn để phím Tab không di chuyển tới nút bị che.
+## Bắt đúng một phím tiếp theo để gán cho thao tác đang chọn. Esc để trống
+## phím của thao tác đó (0), bấm chuột bất kỳ để hủy, giữ nguyên phím cũ (-1).
+class Catcher extends Control:
+	signal caught(code: int)
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo:
+			get_viewport().set_input_as_handled()
+			caught.emit(0 if event.keycode == KEY_ESCAPE else int(event.keycode))
+		elif event is InputEventMouseButton and event.pressed:
+			get_viewport().set_input_as_handled()
+			caught.emit(-1)
+
+
 func build(host: Node) -> void:
 	page = host
-	page._panel(Rect2(0,0,1280,720),Color("092f39a0"),0)
-	page._panel(Rect2(310,82,660,556),Color("fffbef"),24)
-	page._text("Cài đặt",342,105,34)
-	var controls := _tab("Controls","Điều khiển",342,false)
-	var video := _tab("Graphics","Đồ họa",646,true)
-	if graphics:
-		_build_video()
-		video.grab_focus()
-	else:
-		_build_controls()
-		controls.grab_focus()
-	status = page._text("Tự động lưu thay đổi",342,575,16,MUTED)
-	page._button("Back","Quay lại    Esc",748,551,190,page.close_settings,true)
+	page._panel(Rect2(0,0,1280,720),Color(0.03,0.13,0.17,0.72),0)
+	var current = _page()
+	current.build(self)
+	if view != "root": _footer(current.section())
+	status = page._text("",0,668,15,MUTED)
+	status.size.x = 1280
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_refresh()
 
 
-func _tab(id: String, title: String, x: int, video: bool) -> Button:
-	var b: Button = page._button(id,title,x,167,292,_select.bind(video))
-	if graphics == video:
-		b.add_theme_stylebox_override("normal",page._box(INK,13,3))
-		b.add_theme_stylebox_override("hover",page._box(INK.lightened(0.1),13,3))
-		b.add_theme_stylebox_override("pressed",page._box(INK,13))
-		for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-			b.add_theme_color_override(state,Color("fffaf0"))
+## Esc hoặc Xong: trang con về trang chính, trang chính thì đóng hẳn.
+func back() -> bool:
+	if waiting != "":
+		_stop_waiting()
+		page._build()
+		return true
+	if view != "root":
+		view = "root"
+		page._build()
+		return true
+	return false
+
+
+func _title(text: String) -> void:
+	var label: Label = page._text(text,0,70,30,PAPER)
+	label.size.x = 1280
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _pos(i: int) -> Vector2:
+	return Vector2(LEFT_X if i%2==0 else RIGHT_X,TOP+(i/2)*ROW)
+
+
+## Nút gọn cao 44 px như Minecraft.
+func _button(id: String, x: int, y: int, w: int, action: Callable, primary := false) -> Button:
+	var b: Button = page._button(id,"",x,y,w,action,primary)
+	b.size.y = 44
+	b.add_theme_font_size_override("font_size",18)
 	return b
 
 
-func _select(video: bool) -> void:
-	if graphics != video:
-		graphics = video
-		page._build()
+func _cell(i: int, id: String, action: Callable) -> Button:
+	var p := _pos(i)
+	return _button(id,int(p.x),int(p.y),HALF,action)
 
 
-## Mỗi hàng có cùng chiều rộng để các nút tăng, giảm nằm thẳng cột.
-func _row(y: int, title: String, hint: String) -> Label:
-	page._panel(Rect2(342,y,596,82),Color("eff3e7"),14)
-	page._text(title,360,y+11,20)
-	return page._text(hint,360,y+44,15,MUTED)
+## Thanh trượt: nền giống nút, chữ "Tên: giá trị" nằm giữa, kéo để đổi.
+func _slider(i: int, id: String, key: String, low: int, high: int, step: int) -> void:
+	var p := _pos(i)
+	page._panel(Rect2(p,Vector2(HALF,44)),Color("e6efdf"),13)
+	var s := HSlider.new()
+	s.name = id
+	s.position = p + Vector2(16,27)
+	s.size = Vector2(HALF-32,14)
+	s.min_value = low
+	s.max_value = high
+	s.step = step
+	s.value = int(Settings.read(key))
+	s.focus_mode = Control.FOCUS_ALL
+	s.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var groove: StyleBoxFlat = page._box(Color("c9d6c4"),3)
+	groove.content_margin_top = 2
+	groove.content_margin_bottom = 2
+	s.add_theme_stylebox_override("slider",groove)
+	s.add_theme_stylebox_override("grabber_area",page._box(Color("9cb8a9"),3))
+	s.add_theme_stylebox_override("grabber_area_highlight",page._box(Color("7fa593"),3))
+	s.value_changed.connect(func(v: float): _save(key,int(v)))
+	page.ui.add_child(s)
+	var label: Label = page._text("",int(p.x),int(p.y)+1,16)
+	label.name = id+"Label"
+	label.size.x = HALF
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func _build_video() -> void:
-	_row(242,"Tầm render","").name = "Coverage"
-	_stepper("Radius","radius",242,1)
-	_row(335,"Giới hạn FPS","Số khung hình tối đa mỗi giây")
-	page._button("FPS","",698,348,222,_cycle_fps)
-	_row(428,"Bóng đổ","Tắt để giảm tải cho GPU")
-	page._button("Shadow","",698,441,222,_toggle.bind("shadows"))
-	page._text("Tầm xa hơn cần thêm bộ nhớ và thời gian nạp.",345,519,16,MUTED)
-
-
-func _build_controls() -> void:
-	_row(242,"Độ nhạy xoay","Giữ Ctrl và kéo chuột trái để xoay")
-	_stepper("Speed","sensitivity",242,25)
-	_row(335,"Đảo chiều dọc","Đổi hướng nghiêng khi kéo lên hoặc xuống")
-	page._button("Invert","",698,348,222,_toggle.bind("invert_y"))
-	_row(428,"Độ nghiêng ban đầu","Phím R giữ nguyên hướng xoay và zoom")
-	if not page.is_menu:
-		page._button("Restore","Về góc chéo",698,441,222,_restore)
+func _footer(reset_section: String) -> void:
+	var y := 590
+	if reset_section != "":
+		_button("Reset",LEFT_X,y,HALF,_reset.bind(reset_section))
+		_button("Back",RIGHT_X,y,HALF,back,true).grab_focus()
 	else:
-		page._text("R",802,453,21)
-	page._text("WASD chạy   •   Shift đi bộ   •   Space nhảy   •   F tương tác   •   G đổi góc",345,519,15,MUTED)
+		_button("Back",LEFT_X,y,WIDE,back,true).grab_focus()
 
 
-func _stepper(id: String, key: String, y: int, amount: int) -> void:
-	for sign_value in [-1,1]:
-		var down: bool = sign_value < 0
-		var name := id + ("Down" if down else "Up")
-		var action := _change.bind(key,amount*sign_value)
-		var b: Button = page._button(name,"−" if down else "+",698 if down else 864,y+13,56,action)
-		b.add_theme_stylebox_override("disabled",page._box(Color("e7ebdf"),13))
-		b.add_theme_color_override("font_disabled_color",Color("9ba99f"))
-	var value: Label = page._text("",754,y+25,21)
-	value.name = id
-	value.size.x = 110
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+func _open(next: String) -> void:
+	view = next
+	page._build()
 
 
-## Bán kính r bao quanh một cột giữa nên mỗi cạnh có 2r + 1 cột.
-## Sát rìa thế giới thì số vùng thực tế có thể thấp hơn con số tối đa.
+func _on_off(key: String) -> String:
+	return "Bật" if Settings.read(key) else "Tắt"
+
+
+func _show(id: String, text: String) -> void:
+	var node: Control = page.ui.get_node_or_null(id)
+	if node is Button: node.text = text
+	elif node: page.ui.get_node(id+"Label").text = text
+
+
+## Viết lại chữ trên mọi nút của trang đang mở từ giá trị thật trong Settings.
 func _refresh() -> void:
-	var ui: CanvasLayer = page.ui
-	if graphics:
-		var radius: int = Settings.read("radius")
-		var side := 2 * radius + 1
-		ui.get_node("Coverage").text = "Tối đa %d vùng   ·   %d block mỗi cạnh" % [side*side,side*16]
-		ui.get_node("Radius").text = "%d × %d" % [side,side]
-		ui.get_node("RadiusDown").disabled = radius <= Settings.MIN_RADIUS
-		ui.get_node("RadiusUp").disabled = radius >= Settings.MAX_RADIUS
-		ui.get_node("FPS").text = "%d FPS" % Settings.read("fps")
-		ui.get_node("Shadow").text = "Bật" if Settings.read("shadows") else "Tắt"
-	else:
-		var speed: int = Settings.read("sensitivity")
-		ui.get_node("Speed").text = "%d%%" % speed
-		ui.get_node("SpeedDown").disabled = speed <= Settings.MIN_SPEED
-		ui.get_node("SpeedUp").disabled = speed >= Settings.MAX_SPEED
-		ui.get_node("Invert").text = "Bật" if Settings.read("invert_y") else "Tắt"
+	_page().refresh(self)
+	if view != "root":
+		_show("Reset","Mặc định")
+		_show("Back","Xong")
 
 
-func _change(key: String, delta: int) -> void:
-	_save(key,int(Settings.read(key)) + delta)
+## Trang đang mở. Mỗi trang là một thành phần riêng trong settings_pages/.
+func _page():
+	return PAGES.get(view,PAGES.root)
 
 
 func _toggle(key: String) -> void:
 	_save(key,not Settings.read(key))
 
 
-func _cycle_fps() -> void:
-	var i := Settings.LIMITS.find(Settings.read("fps"))
-	_save("fps",Settings.LIMITS[(i+1) % Settings.LIMITS.size()])
+func _cycle(key: String, options: Array) -> void:
+	var i := options.find(Settings.read(key))
+	_save(key,options[(i+1) % options.size()])
+
+
+func _reset(section: String) -> void:
+	Settings.reset(section)
+	page._build()
 
 
 ## Đọc lại giá trị thật nếu ghi đĩa không thành công.
 func _save(key: String, value: Variant) -> void:
-	if Settings.change(key,value):
-		status.text = "Đã lưu cài đặt" if page.is_menu else "Đã lưu. Áp dụng khi tiếp tục chơi."
-	else:
+	if Settings.read(key) == value: return
+	if not Settings.change(key,value):
 		status.text = "Không lưu được. Xem nhật ký F3."
+	elif key == "radius" and not page.is_menu:
+		status.text = "Vùng mới được nạp khi tiếp tục chơi."
 	_refresh()
+
+
+func _listen(action: String) -> void:
+	_stop_waiting()
+	waiting = action
+	catcher = Catcher.new()
+	catcher.caught.connect(_caught)
+	page.ui.add_child(catcher)
+	status.text = "Nhấn phím mới. Esc để trống, bấm chuột để hủy."
+	_refresh()
+
+
+func _caught(code: int) -> void:
+	var action := waiting
+	_stop_waiting()
+	status.text = ""
+	if code >= 0 and not Settings.bind(action,code):
+		status.text = "Phím này dành cho hệ thống, hãy chọn phím khác."
+	_refresh()
+
+
+func _stop_waiting() -> void:
+	waiting = ""
+	if is_instance_valid(catcher): catcher.queue_free()
+	catcher = null
 
 
 func _restore() -> void:

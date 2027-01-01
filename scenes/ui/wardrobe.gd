@@ -15,7 +15,6 @@ var draft: Look
 var stage := Stage.new()
 var controls := Control.new()
 var font := SystemFont.new()
-var equipment_tab := false
 var status: Label
 
 
@@ -98,12 +97,9 @@ func _refresh() -> void:
 	_label("Kéo để xoay   ·   Lăn chuột để thu phóng",0,622,16,Color("cfede3"),636)
 	_button("Try","Thử động tác",Rect2(228,658,180,42),_strike,MINT,17)
 	_label("Nhân vật",683,30,39)
-	_button("Looks","Ngoại hình",Rect2(684,101,265,52),_tab.bind(false),MINT if equipment_tab else INK)
-	_button("Gear","Trang bị",Rect2(960,101,269,52),_tab.bind(true),INK if equipment_tab else MINT)
-	if equipment_tab: _equipment()
-	else: _appearance()
-	var stats := Stats.new(draft.gear)
-	status = _label("Máu  %d      Thể lực  %d      Công  %d      Giáp  %d" % [stats.max_hp,stats.max_stamina,stats.attack,stats.armor],684,563,18,INK,545)
+	# Chỉ chỉnh ngoại hình. Đồ đạc nằm trong kho của thế giới, đổi bằng phím I.
+	_appearance()
+	status = _label("",684,563,18,INK,545)
 	_button("Cancel","Quay lại",Rect2(684,620,194,60),closed.emit)
 	_button("Save","Lưu nhân vật",Rect2(893,620,336,60),_save,GOLD,21)
 
@@ -138,26 +134,6 @@ func _appearance() -> void:
 		_button("beard"+str(i),["Cạo gọn","Râu quai nón"][i],Rect2(843+i*197,489,188,49),_choose.bind("beard",i),INK if draft.look.beard==i else MINT,17)
 
 
-func _equipment() -> void:
-	_label("Bấm vào từng ô để đổi món hoặc tháo ra.",685,173,17,MUTED)
-	var i := 0
-	for slot in Equipment.SLOTS:
-		var x := 684 + (i%2)*276
-		var y := 217 + (i/2)*84
-		var id: String = draft.gear.worn[slot]
-		var b := _button(slot,"",Rect2(x,y,266,72),_cycle.bind(slot),MINT if id!="" else Color("f1eee5"))
-		b.tooltip_text = Equipment.SLOTS[slot][0] + " · Bấm để đổi"
-		_label(Equipment.SLOTS[slot][0],x+16,y+7,14,MUTED)
-		_label(Equipment.ITEMS[id].title,x+16,y+29,19)
-		_label("›",x+232,y+12,29,MUTED)
-		i+=1
-
-
-func _tab(value:bool) -> void:
-	equipment_tab = value
-	_refresh()
-
-
 func _preset(delta:int) -> void:
 	draft.preset(posmod(draft.look.style+delta,Look.STYLES.size()))
 	_refresh()
@@ -165,11 +141,6 @@ func _preset(delta:int) -> void:
 
 func _choose(key:String, index:int) -> void:
 	draft.look[key] = index
-	_refresh()
-
-
-func _cycle(slot:String) -> void:
-	draft.gear.cycle(slot)
 	_refresh()
 
 

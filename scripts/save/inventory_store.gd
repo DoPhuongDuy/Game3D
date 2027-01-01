@@ -16,9 +16,9 @@ var path := ""
 var locked := false
 
 
-## gear là hồ sơ trang bị ở Home. Lần đầu vào thế giới, hoặc khi mở bản lưu
-## phiên bản 1, các món trong hồ sơ được đưa vào kho và lên người.
-func _init(data: World, gear: Gear = null) -> void:
+## Đồ không được tạo sẵn: mọi món phải tự kiếm trong thế giới. Bản lưu
+## phiên bản 1 được chuyển sang dạng mới và ghi lại ngay.
+func _init(data: World) -> void:
 	world = data
 	var version := 0
 	if not world.store.folder.is_empty():
@@ -26,10 +26,7 @@ func _init(data: World, gear: Gear = null) -> void:
 		if FileAccess.file_exists(path):
 			version = _read()
 			locked = version == 0
-	if locked or not gear: return
-	if version < VERSION: bring(gear)
-	else: adopt(gear)
-	if not path.is_empty(): _write(bag.slots)
+	if version == 1 and not locked: _write(bag.slots)
 
 
 ## Trả phiên bản đã đọc, 0 nếu hỏng. Nếu trò chơi đóng giữa hai lần ghi,
@@ -66,8 +63,9 @@ static func _slots(items: Variant, version: int) -> Variant:
 	return Bag.upgrade(items) if version == 1 else items
 
 
-## Đưa đồ của hồ sơ vào kho: món đang đeo lên đúng ô trên người, món tay
-## chính lên thanh công cụ và được chọn, đồ dự trữ vào ô chứa.
+## Phát một bộ đồ vào kho: món đang đeo lên đúng ô trên người, món tay
+## chính lên thanh công cụ và được chọn, đồ dự trữ vào ô chứa. Trò chơi
+## không tự gọi hàm này; bộ kiểm thử dùng để có đồ thử nghiệm.
 func bring(gear: Gear) -> void:
 	for place in Bag.SOCKETS:
 		var item := Items.code(gear.worn.get(place,""))
@@ -82,27 +80,6 @@ func bring(gear: Gear) -> void:
 	for id in gear.reserve:
 		var item := Items.code(id)
 		if item and bag.find(item)<0: bag.give(item)
-
-
-## Màn Nhân vật ở Home có thể đã đổi đồ đang đeo. Áp lại lựa chọn đó bằng
-## cách tráo các món đã có sẵn trong kho, không tạo thêm món mới.
-func adopt(gear: Gear) -> void:
-	var body := bag.worn()
-	for place in Bag.SOCKETS:
-		var want: String = gear.worn.get(place,"")
-		if want == body[place]: continue
-		var items: Array = []
-		if want == "":
-			items = bag.take_off(place)
-		else:
-			var from := bag.find(Items.code(want))
-			if from >= 0: items = bag.move_stack(from,Bag.socket(place),false)
-		if not items.is_empty(): bag.slots = items
-	var main: String = gear.worn.get("main","")
-	if main != "" and main != body.main:
-		var from := bag.find(Items.code(main))
-		if from >= 0 and from < Bag.BAR: bag.selected = from
-		elif from >= 0: bag.slots = bag.move_stack(from,bag.selected,false)
 
 
 ## Thay tệp nguyên tử. Không ghi đè khi phát hiện bản lưu hỏng.

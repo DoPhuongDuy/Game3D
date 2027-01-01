@@ -73,7 +73,10 @@ func _minecraft_bag(check: Callable) -> void:
 	var land := World.new(3508,path)
 	land.load_column(Vector2i(32,32))
 	land.visible_columns[Vector2i(32,32)]=true
-	var store := Store.new(land,gear)
+	var store := Store.new(land)
+	check.call(Items.is_block(store.bag.slots[0].x) and store.bag.find(Items.code("sword"))<0,"no free gear in world")
+	store.bring(gear)
+	store.rearrange(store.bag.slots)
 	var bag := store.bag
 	check.call(not store.locked and bag.slots[0]==Vector2i(World.GRASS,12) and bag.slots[Bag.BAR]==Vector2i(World.ROCK,40),"upgrade version 1 layout")
 	check.call(bag.at("chest")==Items.code("steel") and bag.at("off")==Items.code("shield") and bag.at("neck")==Items.code("jade"),"bring worn gear into sockets")
@@ -82,7 +85,7 @@ func _minecraft_bag(check: Callable) -> void:
 	var again := ConfigFile.new()
 	again.load(path.path_join("inventory.cfg"))
 	check.call(again.get_value("bag","version")==2 and Bag.valid(again.get_value("bag","slots")),"saved as version 2")
-	var reloaded := Store.new(World.new(3508,path),gear)
+	var reloaded := Store.new(World.new(3508,path))
 	check.call(reloaded.bag.slots==bag.slots and reloaded.bag.selected==bag.selected,"reload keeps items and selection")
 	var jade := Bag.socket("neck")
 	var pick := bag.find(Items.code("pick"))

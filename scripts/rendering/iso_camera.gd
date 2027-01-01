@@ -1,6 +1,10 @@
 extends Camera3D
-## Góc rộng dùng tâm cả cụm, góc gần bám vị trí người chơi.
-## Góc nhìn khi vào thế giới. Phím R chỉ dùng lại độ nghiêng HOME_PITCH.
+## Camera của thế giới. Cách nhìn được ghép từ một thành phần góc nhìn:
+## OverheadView (chéo từ trên cao) hoặc FirstPersonView (thứ nhất). Camera
+## giữ trạng thái chung và chuyển input, theo dõi và nhắm sang thành phần
+## đang dùng. Góc nhìn khi vào thế giới. Phím R chỉ dùng lại độ nghiêng HOME_PITCH.
+const Overhead = preload("res://scripts/rendering/overhead_view.gd")
+const FirstPerson = preload("res://scripts/rendering/first_person_view.gd")
 const HOME_YAW := PI / 4.0
 const HOME_PITCH := atan(0.78)
 const RETURN_SECONDS := 0.42
@@ -10,6 +14,7 @@ const WIDE_THRESHOLD := 48.0
 const DRAG_SPEED := PI / 600.0 # 300 pixel tương ứng một phần tư vòng.
 const MIN_PITCH := deg_to_rad(12.0)
 const MAX_PITCH := deg_to_rad(85.0)
+const EYE := FirstPerson.EYE
 var yaw := HOME_YAW
 var target_yaw := HOME_YAW
 var pitch := HOME_PITCH
@@ -24,6 +29,12 @@ var menu := false
 var wide := true
 var pivot := Vector3.ZERO
 var initialized := false
+var overhead_view := Overhead.new(self)
+var first_person_view := FirstPerson.new(self)
+## Thành phần góc nhìn đang dùng.
+var view = overhead_view
+var first_person: bool:
+	get: return view == first_person_view
 
 
 func _ready() -> void:
@@ -34,6 +45,43 @@ func _ready() -> void:
 	# Thả chuột ngoài cửa sổ có thể làm mất sự kiện nhả nút.
 	if not menu:
 		get_window().focus_exited.connect(cancel_drag)
+		EventBus.setting_changed.connect(_setting_changed)
+		EventBus.state_changed.connect(func(_a,_b): _update_mouse())
+		set_first_person(Settings.read("perspective")==1)
+
+
+func _setting_changed(key: String, value: Variant) -> void:
+	if key == "perspective": set_first_person(value == 1)
+	if key == "fov" and first_person: fov = value
+
+
+## Đổi thành phần góc nhìn. Hướng nhìn ngang giữ nguyên nên W vẫn đi về
+## cùng một phía sau khi đổi.
+func set_first_person(on: bool) -> void:
+	if menu: return
+	view = first_person_view if on else overhead_view
+	cancel_drag()
+	target_yaw = yaw
+	view.enter()
+	_update_mouse()
+
+
+## Rời thế giới thì luôn trả lại con trỏ chuột.
+func _exit_tree() -> void:
+	if not menu: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Chỉ khóa chuột khi góc nhìn cần và đang chơi. Tạm dừng hay mở kho thì trả
+## chuột để bấm giao diện.
+func _update_mouse() -> void:
+	if menu or not is_inside_tree(): return
+	var capture: bool = view.captures_mouse() and GameManager.state == GameManager.State.PLAYING
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
+
+
+## Vị trí trên màn hình dùng để nhắm: con trỏ ở góc chéo, tâm ngắm ở góc nhìn thứ nhất.
+func aim_pixel(pixel: Vector2) -> Vector2:
+	return view.aim_pixel(pixel)
 
 
 func cancel_drag() -> void:
@@ -78,64 +126,19 @@ func _advance_pitch(dt: float) -> void:
 	pitch = lerpf(return_from,HOME_PITCH,t) if return_elapsed < RETURN_SECONDS else HOME_PITCH
 
 
-## Sau khi bắt đầu trên địa hình, vẫn theo dõi cú kéo khi đi qua giao diện.
-## Dừng khi nhả một trong hai phím hoặc khi hệ điều hành bỏ lỡ sự kiện nhả.
 func _input(event: InputEvent) -> void:
-	if not dragging: return
-	if event is InputEventKey and event.keycode == KEY_CTRL and not event.pressed:
-		cancel_drag()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		cancel_drag()
-		if not event.pressed: get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion:
-		if not event.ctrl_pressed or not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-			cancel_drag()
-			return
-		# Kéo ngang xoay quanh trục đứng, kéo dọc đổi độ cao của camera.
-		# Giới hạn góc để không lật hình hoặc chui xuống dưới mặt đất.
-		var speed := DRAG_SPEED * float(Settings.read("sensitivity")) / 100.0
-		var vertical := -1.0 if Settings.read("invert_y") else 1.0
-		yaw = wrapf(yaw - event.relative.x * speed, -PI, PI)
-		target_yaw = yaw
-		pitch = clampf(pitch + event.relative.y * speed * vertical, MIN_PITCH, MAX_PITCH)
-		get_viewport().set_input_as_handled()
+	view.input(event)
 
 
+## F5 đổi góc nhìn ở mọi lúc, phần còn lại do thành phần góc nhìn xử lý.
 func _unhandled_input(event: InputEvent) -> void:
 	if menu: return
-	if event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_Q: target_yaw -= PI / 2.0
-			KEY_E: target_yaw += PI / 2.0
-			KEY_G: toggle_view()
-			KEY_R: reset_pitch()
-	if event is InputEventMouseButton and event.pressed:
-		# Chỉ bắt đầu nếu nút và thanh vật liệu chưa xử lý cú nhấp.
-		if event.button_index == MOUSE_BUTTON_LEFT and event.ctrl_pressed:
-			# Người chơi có thể kéo tiếp từ góc đang thấy ngay giữa hiệu ứng.
-			return_elapsed = RETURN_SECONDS
-			dragging = true
-			target_yaw = yaw
-			get_viewport().set_input_as_handled()
-		# Hai chiều dùng cùng hệ số để lăn lên rồi xuống trở về mức cũ.
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP: zoom = maxf(8.0,zoom/1.15)
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN: zoom = minf(overview,zoom*1.15)
-		if zoom < WIDE_THRESHOLD: near_zoom = zoom
+	if Settings.is_key(event,"perspective") and event.pressed and not event.echo:
+		Settings.change("perspective",0 if first_person else 1)
+		get_viewport().set_input_as_handled()
+		return
+	view.unhandled(event)
 
 
-## Trong menu, dịch tâm sang trái để chừa chỗ cho tên game và các nút.
 func track(column: Vector2i, feet: Vector3, dt: float) -> void:
-	var t := 1.0-exp(-12.0*dt) if initialized else 1.0
-	initialized = true
-	_advance_pitch(dt)
-	yaw = lerpf(yaw,target_yaw,t)
-	wide = zoom >= WIDE_THRESHOLD
-	var center := Vector3(column.x*16+8,4.8,column.y*16+8)
-	var facing := Vector3(0,sin(pitch),cos(pitch)).rotated(Vector3.UP,yaw)
-	var right := Vector3.UP.cross(facing).normalized()
-	var aim := center if wide else feet+Vector3.UP
-	if menu: aim -= right*26.2
-	pivot = pivot.lerp(aim,t)
-	size = lerpf(size,zoom,t)
-	position = pivot + facing*distance
-	look_at(pivot)
+	view.track(column,feet,dt)

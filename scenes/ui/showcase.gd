@@ -3,6 +3,7 @@ extends Node3D
 ## Giữ menu và trạng thái của Game Core. Địa hình chỉ nối qua Valley.
 const Valley = preload("res://scenes/world/valley.gd")
 const HUD = preload("res://scenes/ui/world_hud.gd")
+const Modes = preload("res://scripts/modes/modes.gd")
 const INK := Color("143e40")
 const PAPER := Color("fffae8")
 const HONEY := Color("ffc259")
@@ -120,10 +121,7 @@ func _build() -> void:
 		_button("Options","Cài đặt",113,503,302,_open_settings)
 		_button("Exit","Thoát",113,574,302,get_tree().quit)
 	elif GameManager.state == GameManager.State.PAUSED:
-		_modal("Tạm dừng")
-		_button("Resume","Tiếp tục",485,290,310,GameManager.toggle_pause,true)
-		_button("Options","Cài đặt",485,361,310,_open_settings)
-		_button("Menu","Về màn hình chính",485,432,310,_go_menu)
+		_game_menu()
 	else:
 		hud = HUD.new()
 		hud.valley = valley
@@ -156,13 +154,50 @@ func _modal(title: String) -> void:
 	heading.size.x = 390
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+## Menu tạm dừng: một cột nút 44 px thẳng hàng ở giữa màn hình.
+func _game_menu() -> void:
+	_panel(Rect2(0,0,1280,720),Color(0.03,0.13,0.17,0.55),0)
+	var heading := _text("Tạm dừng",0,150,28,PAPER)
+	heading.size.x = 1280
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_small("Resume","Tiếp tục chơi",440,210,400,GameManager.toggle_pause,true)
+	_small("OpenBag","Kho đồ",440,262,400,_resume_to_bag)
+	_small("GameMode","Chế độ: "+Modes.current().title(),440,314,400,_cycle_mode)
+	_small("Perspective","Góc nhìn: "+Settings.VIEW_NAMES[Settings.read("perspective")],440,366,400,_cycle_view)
+	_small("Options","Cài đặt...",440,418,400,_open_settings)
+	_small("OpenKeys","Phím tắt...",440,470,400,_open_settings.bind("keys"))
+	_small("Menu","Lưu và về màn hình chính",440,538,400,_go_menu)
+
+
+func _small(id: String, title: String, x: int, y: int, w: int, action: Callable, primary := false) -> Button:
+	var b := _button(id,title,x,y,w,action,primary)
+	b.size.y = 44
+	b.add_theme_font_size_override("font_size",18)
+	return b
+
+
+## Đổi chế độ chơi ngay trong game như lệnh /gamemode.
+func _cycle_mode() -> void:
+	Settings.change("game_mode",(int(Settings.read("game_mode"))+1) % Modes.count())
+	ui.get_node("GameMode").text = "Chế độ: "+Modes.current().title()
+
+
+func _cycle_view() -> void:
+	Settings.change("perspective",(int(Settings.read("perspective"))+1) % Settings.VIEW_NAMES.size())
+	ui.get_node("Perspective").text = "Góc nhìn: "+Settings.VIEW_NAMES[Settings.read("perspective")]
+
+
+func _resume_to_bag() -> void:
+	if GameManager.toggle_pause(): toggle_inventory()
+
 func _go_menu() -> void:
 	GameManager.switch_scene("scene.menu")
 
 func _go_preview() -> void:
 	GameManager.switch_scene("scene.preview")
 
-func _open_settings() -> void:
+func _open_settings(view := "root") -> void:
+	settings_panel.view = view
 	options = true
 	_build()
 
@@ -179,5 +214,6 @@ func close_wardrobe() -> void:
 	_build()
 
 func close_settings() -> void:
+	if settings_panel.back(): return
 	options = false
 	_build()

@@ -15,21 +15,12 @@ func _init() -> void:
 	preset(0)
 
 
-## Đổi mẫu là nạp lại cả bộ gợi ý. Sau đó từng mục được chỉnh độc lập.
+## Đổi mẫu chỉ nạp bộ ngoại hình gợi ý. Không kèm đồ: mọi món phải tự
+## kiếm trong game, hồ sơ chỉ phản chiếu đồ đang có trong kho của thế giới.
 func preset(index: int) -> void:
 	if index < 0 or index >= STYLES.size(): return
 	look = {"style":index,"hair":index,"skin":[0,2,1][index],"cloth":index,"cut":index,"beard":int(index==0)}
-	var owned: Variant = null
-	if gear: owned = Array(gear.reserve)+gear.worn.values()
-	var preset_items := {}
-	match index:
-		0: preset_items = {"chest":"steel","main":"sword","off":"shield"}
-		1: preset_items = {"chest":"hide","neck":"jade","ears":"earrings","wrist":"bangle"}
-		2: preset_items = {"head":"sun_hat","main":"pick","finger":"ring"}
-	if owned is Array:
-		for slot in preset_items.keys():
-			if not owned.has(preset_items[slot]): preset_items.erase(slot)
-	gear = Equipment.new(preset_items,owned)
+	if not gear: gear = Equipment.new({},[])
 
 
 ## Đọc từng mục để một trường hỏng không làm mất phần còn lại.
@@ -43,7 +34,9 @@ static func read_profile():
 	var saved := {}
 	for slot in Equipment.SLOTS:
 		saved[slot]=cfg.get_value("gear",slot,"")
-	var stash: Variant = cfg.get_value("items","reserve") if cfg.has_section_key("items","reserve") else null
+	# Không có danh sách dự trữ thì coi như chưa có đồ nào, không tặng đồ.
+	var stash: Variant = cfg.get_value("items","reserve",[])
+	if not stash is Array: stash = []
 	profile.gear = Equipment.new(saved,stash)
 	return profile
 

@@ -6,6 +6,7 @@ const Motion = preload("res://scripts/player/locomotion.gd")
 const Bag = preload("res://scripts/inventory/backpack.gd")
 const Items = preload("res://scripts/inventory/items.gd")
 const Stack = preload("res://scenes/ui/stack_icon.gd")
+const Modes = preload("res://scripts/modes/modes.gd")
 const INK := Color("173f3d")
 const PAPER := Color("fffaf0")
 const GOLD := Color("ffca62")
@@ -80,19 +81,11 @@ func _interaction_prompt() -> void:
 		_marker(valley.player.avatar.global_position+Vector3.UP*2.0,GOLD)
 	elif is_instance_valid(target):
 		_marker(target.global_position+Vector3.UP*0.6,GOLD)
-	# Ưu tiên thông báo lỗi lưu và đặt block trước gợi ý thao tác.
+	# Dấu thoi vàng đánh dấu vật dùng được bằng chuột phải, không có ô gợi ý phím.
 	if time_left > 0:
 		var w := font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+36
 		_plate(Rect2((1280-w)/2,534,w,40),INK,12)
 		_label(hint,Vector2((1280-w)/2+18,560),17,GOLD)
-	elif is_instance_valid(target):
-		var text: String = target.prompt()
-		var w := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+74
-		var left := (1280-w)/2
-		_plate(Rect2(left,528,w,46),INK,13)
-		_plate(Rect2(left+8,535,32,32),GOLD,8)
-		_label("F",Vector2(left+19,558),18,INK)
-		_label(text,Vector2(left+52,558),18,PAPER)
 
 
 const Icon = preload("res://scenes/ui/block_icon.gd")
@@ -118,8 +111,16 @@ func _draw() -> void:
 		if valley.player.avatar.swing_time>0: state = valley.player.avatar.action.title
 		_label(state,Vector2(46,137),16,PAPER)
 		_label("Y  %d" % roundi(feet.y),Vector2(252,137),16,GOLD)
-		_meter("Máu",stats.hp,stats.max_hp,149,Color("ff806d"))
-		_meter("Thể lực",int(stats.stamina),stats.max_stamina,175,Color("76dfb3"))
+		# Chế độ không có máu và thể lực thì chỉ ghi tên chế độ như Minecraft.
+		var mode = Modes.current()
+		if not mode.shows_bars():
+			_label("Chế độ "+mode.title(),Vector2(46,165),15,GOLD)
+			if valley.player.flying: _label("Đang bay",Vector2(46,190),14,Color("beedd0"))
+		else:
+			_meter("Máu",stats.hp,stats.max_hp,149,Color("ff806d"))
+			_meter("Thể lực",int(stats.stamina),stats.max_stamina,175,Color("76dfb3"))
+			if Modes.current() != Modes.at(Modes.SURVIVAL): _label(mode.title(),Vector2(190,137),14,Color("beedd0"))
+	if valley.camera.first_person: _crosshair()
 	_interaction_prompt()
 	# Thanh công cụ, ô tay phụ và chỉ dẫn nằm cùng một dải để chừa chỗ cho địa hình.
 	var bag = valley.tool.bag
@@ -158,3 +159,13 @@ func _held_name(bag) -> void:
 	var alpha := clampf(name_left/0.5,0.0,1.0)
 	var w := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x
 	_label(text,Vector2(640-w/2,608),17,Color(PAPER,alpha))
+
+
+## Tâm ngắm giữa màn hình ở góc nhìn thứ nhất, viền tối để thấy trên nền sáng.
+func _crosshair() -> void:
+	var c := Vector2(640,360)
+	for pass_index in 2:
+		var width := 4.0 if pass_index==0 else 2.0
+		var tint := Color(0,0,0,0.55) if pass_index==0 else PAPER
+		draw_line(c-Vector2(10,0),c+Vector2(10,0),tint,width)
+		draw_line(c-Vector2(0,10),c+Vector2(0,10),tint,width)

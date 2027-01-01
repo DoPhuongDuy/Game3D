@@ -117,7 +117,7 @@ func _release() -> void:
 ## món nào thì chỉ đổi ô tay chính. V đổi đồ giữa hai tay.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo: return
-	if event.keycode==KEY_V:
+	if Settings.is_key(event,"swap"):
 		if tool.player.swap_hands(): _refresh()
 		get_viewport().set_input_as_handled()
 		return

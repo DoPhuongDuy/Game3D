@@ -8,6 +8,7 @@ const Jump = preload("res://scripts/player/jump_window.gd")
 const Player = preload("res://scripts/player/player.gd")
 const Rig = preload("res://scripts/rendering/iso_camera.gd")
 const Items = preload("res://scripts/inventory/items.gd")
+const Modes = preload("res://scripts/modes/modes.gd")
 const DT := 1.0/60.0
 var root: Window
 var check: Callable
@@ -24,6 +25,8 @@ func run(suite: Node, level: Node3D) -> void:
 	await _silhouette(suite,level)
 	await _mouse_rules(suite,level)
 	_soft_rig()
+	await _wheel_and_keys(suite,level)
+	await _modes_and_view(suite,level)
 
 
 ## Phát sự kiện qua Viewport để cả UI và nhánh vật lý tham gia như khi chơi.
@@ -64,36 +67,34 @@ func _jump_window() -> void:
 	check.call(not jump.consume(false,true,false,DT),"clear pending input")
 
 
+## Chuột phải vào cọc đèn để bật hoặc tắt. Không còn phím tương tác riêng.
+func _use_lamp(level: Node3D, lamp: Node3D) -> bool:
+	var pixel: Vector2 = level.camera.unproject_position(Vector3(lamp.anchor)+Vector3(0.5,1.0,0.5))
+	return level.tool.use_or_place(pixel)
+
+
 func _interaction(suite: Node, level: Node3D) -> void:
 	var tree := suite.get_tree()
 	var interaction = level.interaction
 	var west = level.lamps[0]
 	var east = level.lamps[1]
 	check.call(interaction.current == west and not west.lit and east.lit,"closest lamp at spawn")
+	check.call(_use_lamp(level,west) and west.lit and west.light.visible and east.lit,"right click lights west lamp")
 	_key(KEY_F)
 	for i in 2: await tree.physics_frame
-	check.call(west.lit and west.light.visible and east.lit,"activate west lamp")
-	_key(KEY_F,true)
-	await tree.physics_frame
-	check.call(west.lit,"ignore key echo")
-	_key(KEY_F)
+	check.call(west.lit,"F key no longer interacts")
 	suite.key(KEY_ESCAPE)
-	check.call(tree.paused and not interaction.pending,"pause cancels F")
-	# Trong menu, Space là phím xác nhận của Godot. Chỉ gửi F để bảo đảm
-	# lệnh tương tác bị chặn rồi thoát menu đúng một lần bằng Esc.
-	_key(KEY_F)
-	check.call(tree.paused and not interaction.pending,"F cannot activate from pause menu")
+	check.call(tree.paused,"pause from world")
 	suite.key(KEY_ESCAPE)
 	for i in 3: await tree.physics_frame
-	check.call(west.lit and level.player.is_on_floor(),"paused actions stay cancelled")
+	check.call(west.lit and level.player.is_on_floor(),"pause keeps lamp state")
 	check.call(not tree.paused and interaction.current == west,"resume interaction")
-	# Khi chặn giữa ngực và đèn, tia không được xuyên khối đá.
+	# Khi chặn giữa ngực và đèn, chuột phải không được xuyên khối đá.
 	var wall := Vector3i(517,8,520)
 	check.call(level.map.edit(wall,World.ROCK),"add sight blocker")
 	for i in 3: await tree.physics_frame
-	_key(KEY_F)
-	for i in 2: await tree.physics_frame
-	check.call(interaction.current == null and west.lit,"cannot activate through wall")
+	var through: bool = _use_lamp(level,west)
+	check.call(not through and interaction.current == null and west.lit,"cannot activate through wall")
 	level.map.edit(wall,World.AIR)
 	level.map.edit(west.anchor,World.AIR)
 	for i in 2: await tree.physics_frame
@@ -101,18 +102,14 @@ func _interaction(suite: Node, level: Node3D) -> void:
 	level.map.edit(west.anchor,World.WOOD)
 	for i in 3: await tree.physics_frame
 	check.call(west.visible and interaction.current == west,"restore support")
-	_key(KEY_F)
-	for i in 2: await tree.physics_frame
-	check.call(not west.lit and east.lit,"independent switches")
+	check.call(_use_lamp(level,west) and not west.lit and east.lit,"independent switches")
 	level.player.position = Vector3(522.5,8.01,520.5)
 	for i in 3: await tree.physics_frame
 	check.call(interaction.current == east,"select east bank")
 	# Cách cọc phía tây sáu block, xa hơn tầm với 4,5 block.
 	level.player.position = Vector3(509.5,7.01,520.5)
 	for i in 3: await tree.physics_frame
-	_key(KEY_F)
-	for i in 2: await tree.physics_frame
-	check.call(interaction.current == null and not west.lit,"out of range")
+	check.call(not _use_lamp(level,west) and interaction.current == null and not west.lit,"out of range")
 	level.player.position = level.player.spawn
 	level.player.velocity = Vector3.ZERO
 	for i in 6: await tree.physics_frame
@@ -277,3 +274,108 @@ func _soft_rig() -> void:
 	rig.snap()
 	check.call(is_equal_approx(nodes[6].rotation.x,0.4),"missing joints ignored for other creatures")
 	for node in nodes: node.free()
+
+
+func _wheel(button: MouseButton, ctrl: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = Vector2(640,300)
+	event.ctrl_pressed = ctrl
+	event.pressed = true
+	root.push_input(event,true)
+	event.pressed = false
+	root.push_input(event,true)
+
+
+## Như Minecraft: lăn chuột đổi ô trên thanh công cụ, Ctrl + lăn mới thu phóng.
+## Đổi phím trùng thì hai thao tác tráo phím cho nhau.
+func _wheel_and_keys(suite: Node, level: Node3D) -> void:
+	var tool = level.tool
+	var cam = level.camera
+	var start: int = tool.bag.selected
+	var zoom: float = cam.zoom
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN,false)
+	check.call(tool.bag.selected==(start+1)%9 and cam.zoom==zoom,"wheel scrolls hotbar")
+	_wheel(MOUSE_BUTTON_WHEEL_UP,false)
+	check.call(tool.bag.selected==start,"wheel scrolls back")
+	_wheel(MOUSE_BUTTON_WHEEL_UP,true)
+	check.call(cam.zoom<zoom and tool.bag.selected==start,"ctrl wheel zooms")
+	cam.zoom = zoom
+	check.call(Settings.bind("attack",KEY_J) and Settings.key("attack")==KEY_J,"rebind attack")
+	check.call(Settings.bind("attack",KEY_C) and Settings.key("heavy")==KEY_J,"duplicate key swaps actions")
+	check.call(not Settings.bind("jump",KEY_ESCAPE) and Settings.key("jump")==KEY_SPACE,"system keys stay reserved")
+	check.call(Settings.bind("practice",0) and Settings.key("practice")==0 and Settings.key_name(0)=="Trống","leave a key empty")
+	var tap := InputEventKey.new()
+	tap.keycode = KEY_NONE
+	tap.pressed = true
+	check.call(not Settings.is_key(tap,"practice") and not Settings.held("practice"),"empty key never fires")
+	check.call(Settings.bind("heavy",0) and Settings.key("practice")==0,"second empty key does not swap")
+	Settings.reset("keys")
+	check.call(Settings.key("attack")==KEY_X and Settings.key("heavy")==KEY_C,"reset key bindings")
+	await suite.get_tree().physics_frame
+
+
+## Ba chế độ như Minecraft và góc nhìn thứ nhất.
+func _modes_and_view(suite: Node, level: Node3D) -> void:
+	var tree := suite.get_tree()
+	var tool = level.tool
+	var player: Player = level.player
+	var cell := Vector3i(520,8,520)
+	var under := {"cell":cell-Vector3i.UP,"normal":Vector3i.UP}
+	var hand := player.hand()
+	check.call(level.map.get_block(cell)==World.AIR,"free cell for mode tests")
+	# Sáng tạo: đặt không tốn, phá ngay cả khối khóa đập, không mất máu, bay được.
+	Settings.change("game_mode",Modes.CREATIVE)
+	check.call(level.map.ignore_locks,"world follows creative mode")
+	tool.slot = 1
+	var count: int = tool.bag.slots[0].y
+	check.call(tool.apply_hit(under,true) and level.map.get_block(cell)==World.GRASS and tool.bag.slots[0].y==count,"creative places without using blocks")
+	for i in 3: await tree.physics_frame
+	var grass_flag: bool = World.Blocks.find(World.GRASS).breakable
+	World.Blocks.find(World.GRASS).breakable = false
+	player.stats.stamina = 100
+	check.call(tool.apply_hit({"cell":cell,"normal":Vector3i.UP},false),"creative breaks locked block")
+	check.call(level.map.get_block(cell)==World.AIR and player.avatar.swing_time==0 and tool.pending.is_empty(),"creative breaks at once with no swing")
+	check.call(tool.bag.slots[0].y==count,"creative collects nothing")
+	check.call(player.stats.stamina==100,"creative costs no stamina")
+	World.Blocks.find(World.GRASS).breakable = grass_flag
+	player.stats.hp = 5
+	await tree.physics_frame
+	check.call(player.stats.hp==player.stats.max_hp,"creative takes no damage")
+	player._press_jump()
+	player._press_jump()
+	check.call(player.flying,"double jump starts flying")
+	player._press_jump()
+	player._press_jump()
+	check.call(not player.flying,"double jump lands")
+	# Phiêu lưu: không đặt, không phá, nhưng vẫn dùng được đèn.
+	Settings.change("game_mode",Modes.ADVENTURE)
+	tool.slot = 1
+	check.call(not tool.apply_hit(under,true) and level.map.get_block(cell)==World.AIR,"adventure cannot place")
+	check.call(not level.map.ignore_locks,"adventure keeps block locks")
+	# Quan sát: luôn bay, đi xuyên tường, thân ẩn, không đụng vào gì.
+	Settings.change("game_mode",Modes.SPECTATOR)
+	for i in 2: await tree.physics_frame
+	check.call(player.flying and player.collision_mask==0,"spectator flies through walls")
+	check.call(not tool.use_or_place(level.camera.unproject_position(Vector3(level.lamps[0].anchor)+Vector3(0.5,1.0,0.5))),"spectator cannot use objects")
+	check.call(not player.attack(0.0) and not tool.apply_hit(under,true),"spectator cannot attack or build")
+	await tree.process_frame
+	await tree.process_frame
+	check.call(not player.avatar.visible,"spectator body hidden")
+	Settings.change("game_mode",Modes.SURVIVAL)
+	player.avatar.action.cancel()
+	player.equip_hand(hand)
+	for i in 40: await tree.physics_frame
+	check.call(player.collision_mask==1 and not player.flying,"survival restores collision and landing")
+	# Góc nhìn thứ nhất: camera phối cảnh ở tầm mắt, nhắm bằng tâm màn hình.
+	var cam = level.camera
+	Settings.change("perspective",1)
+	for i in 2: await tree.process_frame
+	var center: Vector2 = level.get_viewport().get_visible_rect().size*0.5
+	check.call(cam.first_person and cam.projection==Camera3D.PROJECTION_PERSPECTIVE,"first person camera")
+	check.call(cam.aim_pixel(Vector2(10,10))==center and not player.avatar.visible,"aim from crosshair and hide own body")
+	check.call(absf(cam.global_position.y-(player.global_position.y+cam.EYE))<0.3,"camera at eye height")
+	_key(KEY_F5)
+	for i in 2: await tree.process_frame
+	check.call(not cam.first_person and Settings.read("perspective")==0 and player.avatar.visible,"F5 returns to overhead view")
+	cam.track(level.view.center,player.position,1.0)

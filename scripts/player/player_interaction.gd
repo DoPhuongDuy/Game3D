@@ -1,6 +1,7 @@
 extends Node
-## Tìm vật gần nhất trong tầm với và cùng đường nhìn. Chỉ đối tượng đang
-## hiện trong thế giới mới được chọn, không bấm xuyên vách hay qua menu.
+## Tìm vật gần nhất trong tầm với và cùng đường nhìn để đánh dấu. Chỉ dùng
+## vật bằng chuột phải (BlockTool), không có phím tương tác riêng. Chỉ đối
+## tượng đang hiện trong thế giới mới được chọn, không bấm xuyên vách.
 const Target = preload("res://scripts/interaction/interactable.gd")
 const Player = preload("res://scripts/player/player.gd")
 const Rig = preload("res://scripts/rendering/iso_camera.gd")
@@ -8,7 +9,6 @@ var actor: Player
 var camera: Rig
 var targets: Array[Target] = []
 var current: Target
-var pending := false
 
 
 func setup(player: Player, rig: Rig) -> void:
@@ -18,14 +18,7 @@ func setup(player: Player, rig: Rig) -> void:
 
 
 func cancel() -> void:
-	pending = false
 	current = null
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_F and event.pressed and not event.echo:
-		pending = not camera.dragging
-		get_viewport().set_input_as_handled()
 
 
 ## Tia đi từ ngang ngực đến vật. Lớp 1 chỉ có địa hình, bỏ qua thân người.
@@ -62,7 +55,3 @@ func at_cell(cell: Vector3i) -> Target:
 ## Kiểm tra lại ở bước vật lý, ngay cả khi block vừa được sửa ở khung trước.
 func _physics_process(_delta: float) -> void:
 	current = null if camera.dragging else nearest()
-	if pending and current:
-		current.use()
-		actor.avatar.reach()
-	pending = false

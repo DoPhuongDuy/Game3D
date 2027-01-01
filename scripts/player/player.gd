@@ -23,6 +23,13 @@ var avatar := Model.new()
 var yaw := PI / 4.0
 var spawn := Vector3.ZERO
 var jump_requested := false
+const Modes = preload("res://scripts/modes/modes.gd")
+var flight := preload("res://scripts/player/flight.gd").new()
+var flying: bool:
+	get: return flight.flying
+	set(value): flight.flying = value
+## Valley bật khi camera ở góc nhìn thứ nhất: thân nhân vật quay theo hướng nhìn.
+var first_person := false
 signal cancelled
 signal hint(text: String)
 const Gear = preload("res://scripts/player/equipment.gd")
@@ -30,8 +37,10 @@ var melee := preload("res://scripts/combat/melee.gd").new()
 const Items = preload("res://scripts/inventory/items.gd")
 const Inventory = preload("res://scripts/inventory/backpack.gd")
 const Storage = preload("res://scripts/save/inventory_store.gd")
-## Kho của thế giới, gán bởi BlockTool. Cảnh không có kho thì nhân vật giữ đồ của hồ sơ.
-var inventory: Storage
+var loadout := preload("res://scripts/player/loadout.gd").new(self)
+## Kho của thế giới, gán bởi BlockTool qua use_inventory.
+var inventory: Storage:
+	get: return loadout.store
 
 
 ## Đặt chân tại gốc cục bộ. Chỉ lớp 1 của địa hình cản chuyển động.
@@ -76,102 +85,41 @@ func occupies(cell: Vector3i) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo: return
-	if event.keycode == KEY_SPACE: jump_requested = true
-	if event.keycode == KEY_X: attack(avatar.rotation.y)
-	if event.keycode == KEY_C: attack(avatar.rotation.y,true)
-	if event.keycode == KEY_V:
+	if Settings.is_key(event,"jump"): _press_jump()
+	if Settings.is_key(event,"attack"): attack(avatar.rotation.y)
+	if Settings.is_key(event,"heavy"): attack(avatar.rotation.y,true)
+	if Settings.is_key(event,"swap"):
 		swap_hands()
 
 
-## Kho của thế giới là nơi giữ đồ thật. Nhân vật chỉ đọc ô đang chọn làm
-## tay chính, ô tay phụ và các ô đeo, rồi dựng lại hình và chỉ số.
+## Đồ đạc trên người do Loadout lo, đọc từ kho của thế giới.
 func use_inventory(store: Storage) -> void:
-	inventory = store
-	inventory.changed.connect(sync_gear)
-	sync_gear()
+	loadout.use(store)
 
 
-## Phản chiếu kho lên người. Chỉ lưu hồ sơ khi đồ trên người thực sự đổi để
-## màn Nhân vật ở Home hiện đúng món đang mặc.
 func sync_gear() -> void:
-	if not inventory: return
-	var bag := inventory.bag
-	var blocks := {"main":0,"off":0}
-	if Items.is_block(bag.held()): blocks.main = bag.held()
-	if Items.is_block(bag.at("off")): blocks.off = bag.at("off")
-	var gear := avatar.profile.gear
-	var before := gear.worn.duplicate()
-	var changed := gear.mirror(bag.worn(),bag.spare())
-	for slot in ["main","off"]:
-		if blocks[slot]!=avatar.held[slot]:
-			avatar.held[slot] = blocks[slot]
-			if not slot in changed: changed.append(slot)
-	if changed.is_empty(): return
-	var rebuild := false
-	for slot in changed:
-		if slot!="main" and slot!="off": rebuild = true
-	if rebuild: avatar.refresh_gear("body")
-	else:
-		for slot in changed: avatar.refresh_gear(slot)
-	stats.refresh(gear)
-	if before!=gear.worn and not avatar.profile.save():
-		hint.emit("Không lưu được hồ sơ nhân vật")
+	loadout.sync()
 
 
-## Như phím F của Minecraft: đổi đồ giữa tay chính và tay phụ.
 func swap_hands() -> bool:
-	if not inventory or avatar.swing_time>0: return false
-	return inventory.rearrange(inventory.bag.swap_hands())
+	return loadout.swap_hands()
 
 
 func hand() -> String:
 	return avatar.profile.gear.worn.main
 
 
-## Cầm một món theo id. Nếu món nằm trên thanh công cụ thì chọn ô đó, nếu
-## nằm trong ô chứa thì tráo vào ô đang chọn. "" là tay không: chọn ô trống.
 func equip_hand(id: String) -> bool:
-	if avatar.swing_time>0 or not inventory: return false
-	var bag := inventory.bag
-	if id=="":
-		for i in Inventory.BAR:
-			if bag.slots[i]==Vector2i.ZERO: return inventory.select(i)
-		# Thanh đầy thì cất món đang cầm vào ô chứa trống để rảnh tay.
-		for i in range(Inventory.BAR,Inventory.PACK):
-			if bag.slots[i]==Vector2i.ZERO: return inventory.rearrange(bag.move_stack(bag.selected,i,false))
-		return false
-	var from := bag.find(Items.code(id))
-	if from<0: return false
-	if from<Inventory.BAR:
-		inventory.select(from)
-		return hand()==id
-	# Như Minecraft: đưa lên ô trống đầu tiên của thanh, hết chỗ mới tráo ô đang chọn.
-	var dest := bag.selected
-	for i in Inventory.BAR:
-		if bag.slots[i]==Vector2i.ZERO:
-			dest = i
-			break
-	if not inventory.rearrange(bag.move_stack(from,dest,false)): return false
-	inventory.select(dest)
-	return hand()==id
+	return loadout.equip_hand(id)
 
 
-## Đeo một món vào ô trên người hoặc tháo ra với id "". Tay chính đi qua
-## thanh công cụ như equip_hand.
 func equip_item(slot: String, id: String) -> bool:
-	if slot=="main": return equip_hand(id)
-	if avatar.swing_time>0 or not inventory or not slot in Inventory.SOCKETS: return false
-	var bag := inventory.bag
-	if id=="": return bag.at(slot)==0 or inventory.rearrange(bag.take_off(slot))
-	var item := Items.code(id)
-	if not Items.fits(item,slot): return false
-	if bag.at(slot)==item: return true
-	var from := bag.find(item)
-	return from>=0 and inventory.rearrange(bag.move_stack(from,Inventory.socket(slot),false))
+	return loadout.equip_item(slot,id)
 
 
 ## Chỉ xếp hàng một đòn sau khi lưỡi kiếm đi qua điểm chạm.
 func attack(direction: float, heavy := false, lift := 0.0) -> bool:
+	if not Modes.current().can_attack(): return false
 	var track := avatar.action
 	var weapon := Gear.weapon(hand())
 	if heavy and (not weapon or weapon.heavy_index<0): return false
@@ -184,6 +132,7 @@ func attack(direction: float, heavy := false, lift := 0.0) -> bool:
 		if heavy: number=weapon.heavy_index
 		elif track.chain_time>0: number=track.index+1
 	var cost: int = weapon.costs[number] if weapon else 6
+	if not Modes.current().uses_stamina(): cost = 0
 	if stats.stamina<cost:
 		hint.emit("Chưa đủ thể lực")
 		return false
@@ -199,9 +148,18 @@ func _physics_process(delta: float) -> void:
 	advance(Controls.read_motion(yaw),delta)
 
 
+## Nhảy bình thường, trừ khi chế độ cho bay và lần nhấn thuộc về việc bay.
+func _press_jump() -> void:
+	if not flight.press(Modes.current()): jump_requested = true
+
+
 ## Tách mô phỏng khỏi việc đọc phím để test có thể kiểm tra từng nhịp.
 func advance(wish: Vector3, delta: float) -> void:
 	var before := position
+	var mode = Modes.current()
+	flight.follow(mode)
+	# Chế độ Quan sát tắt va chạm với địa hình: bay xuyên tường và xuyên đất.
+	collision_mask = 1 if mode.collides() else 0
 	# Hãm bước trong pha phát lực. Xoay người bằng nội suy, không dịch chuyển collider.
 	if avatar.swing_time>0:
 		wish *= 0.16 if avatar.action.progress<0.72 else 0.55
@@ -214,7 +172,10 @@ func advance(wish: Vector3, delta: float) -> void:
 	velocity.z = wish.z*factor
 	if wish.length_squared() > 0.01 and avatar.swing_time<=0:
 		avatar.rotation.y = lerp_angle(avatar.rotation.y,atan2(wish.x,wish.z),1-exp(-16*delta))
-	if jump.consume(jump_requested,is_on_floor(),swimming,delta):
+	if first_person and avatar.swing_time<=0: avatar.rotation.y = yaw+PI
+	if flight.flying:
+		velocity = flight.velocity(mode,wish,Controls.WALK_SPEED,Controls.RUN_SPEED)
+	elif jump.consume(jump_requested,is_on_floor(),swimming,delta):
 		velocity.y = JUMP_SPEED
 	elif swimming:
 		velocity.y += ((FLOAT_LEVEL-position.y)*52.0 - velocity.y*10.0)*delta
@@ -229,14 +190,18 @@ func advance(wish: Vector3, delta: float) -> void:
 	jump_requested = false
 	var drop_speed := -velocity.y
 	move_and_slide()
-	if is_on_floor() and not swimming:
+	flight.landed(mode,is_on_floor(),velocity.y)
+	if is_on_floor() and not swimming and mode.takes_damage():
 		stats.land(drop_speed)
 	# Chặn mép thế giới kể cả khi đang nhảy ở góc bản đồ.
 	position.x = clampf(position.x,RADIUS,Spec.WIDTH-RADIUS)
 	position.z = clampf(position.z,RADIUS,Spec.WIDTH-RADIUS)
 	# Hỏi thế giới về mặt sàn hiện tại ở điểm xuất phát. Cầu có thể đã
 	# bị chỉnh sửa hoặc chunk chứa cầu đã được dỡ khỏi bộ nhớ.
-	if position.y < -2 or stats.hp <= 0:
+	if not mode.takes_damage(): stats.hp = stats.max_hp
+	# Đi xuyên đất thì dừng ở đáy thế giới thay vì rơi mãi và bị đưa về điểm xuất phát.
+	if not mode.collides(): position.y = clampf(position.y,-1.0,Spec.HEIGHT+24.0)
+	if (position.y < -2 and mode.collides()) or stats.hp <= 0:
 		position = spawn
 		if get_parent().has_method("respawn_point"): position = get_parent().respawn_point()
 		velocity = Vector3.ZERO

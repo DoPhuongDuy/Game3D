@@ -21,5 +21,5 @@ func toggle(player: CharacterBody3D) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_T:
+	if event is InputEventKey and event.pressed and not event.echo and Settings.is_key(event,"practice"):
 		toggle(get_parent().player)

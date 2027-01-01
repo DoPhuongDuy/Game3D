@@ -62,6 +62,9 @@ func surface(x: int, z: int) -> int:
 
 ## Dùng chung cho lúc nhắm, lúc cuốc chạm và khi sửa trực tiếp.
 ## Kiểm tra cờ trước điều kiện riêng để lớp con không mở nhầm khối bị khóa.
+## Bật khi chế độ chơi cho phá cả khối khóa đập. Valley giữ cờ này khớp với chế độ.
+var ignore_locks := false
+
 func can_break(p: Vector3i) -> bool:
 	if not valid(p) or p.y==0: return false
 	var chunk: Chunk = loaded.get(Chunk.address(p))
@@ -70,6 +73,8 @@ func can_break(p: Vector3i) -> bool:
 	var id := chunk.cells[i]
 	if id==AIR: return false
 	var kind := Blocks.find(id)
+	# Chế độ như Sáng tạo phá được mọi khối trừ tầng đáy, bỏ qua cờ khóa đập.
+	if ignore_locks: return true
 	return kind.breakable and kind.can_remove(chunk.original[i]==AIR)
 
 

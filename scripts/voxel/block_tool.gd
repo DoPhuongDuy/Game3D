@@ -11,6 +11,7 @@ var camera: CameraRig
 const Storage = preload("res://scripts/save/inventory_store.gd")
 const Bag = preload("res://scripts/inventory/backpack.gd")
 const Items = preload("res://scripts/inventory/items.gd")
+const Modes = preload("res://scripts/modes/modes.gd")
 const REACH := 3.5
 var storage: Storage
 var bag: Bag
@@ -43,7 +44,7 @@ func setup(data: World, actor: Player, cam: CameraRig) -> void:
 	map = data
 	player = actor
 	camera = cam
-	storage = Storage.new(map,player.avatar.profile.gear)
+	storage = Storage.new(map)
 	bag = storage.bag
 	player.use_inventory(storage)
 	player.avatar.contact.connect(_contact)
@@ -78,6 +79,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key := int(event.keycode)-int(KEY_0)
 		if key>=1 and key<=Bag.BAR:
 			slot = key
+	if event is InputEventMouseButton and event.pressed and not event.ctrl_pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		# Lăn xuống sang ô bên phải như Minecraft, có thể đảo chiều trong cài đặt.
+		var step := 1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
+		if Settings.read("scroll_invert"): step = -step
+		storage.select(posmod(bag.selected+step,Bag.BAR))
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		if not event.pressed:
 			held[event.button_index] = false
@@ -93,6 +101,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Lùi nhẹ theo pháp tuyến để lấy ô đặc phía trong. Cộng lại pháp tuyến
 ## khi đặt để tìm ô kề, kể cả khi ô đó thuộc chunk khác.
 func pick(pixel: Vector2) -> Dictionary:
+	pixel = camera.aim_pixel(pixel)
 	var origin := camera.project_ray_origin(pixel)
 	var ray := camera.project_ray_normal(pixel)
 	var query := PhysicsRayQueryParameters3D.create(origin,origin+ray*camera.far,1)
@@ -139,6 +148,12 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 	if not place and Player.Gear.weapon(player.hand()):
 		player.attack(_direction(hit.cell) if not hit.is_empty() else player.avatar.rotation.y)
 		return false
+	var mode = Modes.current()
+	# Chế độ không cho sửa khối: không đặt, không phá. Chuột trái vẫn vung tay nếu được đánh.
+	if not mode.edits_blocks():
+		if place: feedback.emit(mode.refusal())
+		elif not hit.is_empty() and mode.can_attack(): player.attack(_direction(hit.cell))
+		return false
 	if hit.is_empty() or player.avatar.swing_time>0: return false
 	if storage.locked:
 		feedback.emit("Lỗi đọc kho đồ. Đã khóa thay đổi để giữ bản lưu.")
@@ -164,7 +179,7 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 			feedback.emit("Tay không cầm khối  ·  chọn khối trên thanh công cụ")
 			return false
 		var block: int = bag.slots[source].x
-		var items := bag.consume(source)
+		var items := bag.consume(source) if mode.uses_items() else bag.slots.duplicate()
 		if items.is_empty():
 			feedback.emit("Ô trống  ·  I mở kho đồ")
 			return false
@@ -181,12 +196,23 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 	if not _reachable(cell):
 		feedback.emit("Đến gần hơn hoặc chọn khối không bị che")
 		return false
-	if bag.collect(id).is_empty():
+	if mode.instant_break(): return _break_now(cell,id)
+	if mode.uses_items() and bag.collect(id).is_empty():
 		feedback.emit("Kho đã đầy  ·  I sắp xếp")
 		return false
 	var lift := clampf((cell.y+0.5-player.position.y+0.5)*38.0,0,90)
 	if not player.attack(_direction(cell),false,lift): return false
 	pending = {"cell":cell,"id":id}
+	return true
+
+
+## Phá ngay lập tức, không vung tay, không mảnh vỡ, không thông báo. Dùng cho
+## chế độ phá tức thì như Sáng tạo. Kho giữ nguyên nếu chế độ không dùng đồ.
+func _break_now(cell: Vector3i, id: int) -> bool:
+	var loot: Array = bag.collect(id) if Modes.current().uses_items() else bag.slots.duplicate()
+	if loot.is_empty() or not storage.exchange(cell,World.AIR,loot):
+		feedback.emit("Không thể phá hoặc lưu khối này")
+		return false
 	return true
 
 
@@ -211,7 +237,8 @@ func _contact(hand: String) -> void:
 			_chips(cell,Blocks.find(id).tint,4)
 			return
 	damage.clear()
-	if not storage.exchange(cell,World.AIR,bag.collect(id)):
+	var loot: Array = bag.collect(id) if Modes.current().uses_items() else bag.slots.duplicate()
+	if not storage.exchange(cell,World.AIR,loot):
 		feedback.emit("Không thể đào hoặc lưu khối này")
 		return
 	feedback.emit("+1  "+Blocks.find(id).title)
@@ -220,6 +247,7 @@ func _contact(hand: String) -> void:
 
 ## Mảnh vỡ ngắn, cùng màu vật liệu. Chỉ phát khi lấy được block thật.
 func _chips(cell: Vector3i, tint: Color, amount := 12) -> void:
+	if not Settings.read("particles"): return
 	var chips := CPUParticles3D.new()
 	var cube := BoxMesh.new()
 	cube.size = Vector3.ONE*0.105
@@ -245,6 +273,7 @@ func _chips(cell: Vector3i, tint: Color, amount := 12) -> void:
 ## Chuột phải kiểu Minecraft: dùng vật đang trỏ nếu có, nếu không mới đặt khối.
 func use_or_place(pixel: Vector2) -> bool:
 	use_wait = USE_REPEAT
+	if not Modes.current().uses_objects(): return false
 	var hit := pick(pixel)
 	var item = interaction.at_cell(hit.cell) if interaction and not hit.is_empty() else null
 	if item:
@@ -306,7 +335,7 @@ func _physics_process(delta: float) -> void:
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			left_wait = LEFT_REPEAT
 			# Trỏ trúng bia hay mob thì đánh vào đó với bất kỳ tay cầm nào.
-			if not player.melee.aim_target(camera,event.position):
+			if not player.melee.aim_target(camera,camera.aim_pixel(event.position)):
 				apply_hit(pick(event.position),false)
 		else:
 			use_or_place(event.position)

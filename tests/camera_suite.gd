@@ -86,11 +86,14 @@ func run(suite: Node, level: Node3D) -> void:
 	check.call(not cam.dragging and suite.get_tree().paused,"pause cancels drag")
 	_left(point,false,false)
 	suite.click_button("Options")
-	suite.click_button("RadiusUp")
-	suite.click_button("RadiusUp")
+	suite.click_button("Graphics")
+	var page = level.get_parent()
+	page.ui.get_node("Radius").value = 3
 	await suite.capture("graphics")
+	suite.click_button("Back")
 	suite.click_button("Controls")
-	suite.click_button("SpeedUp")
+	page = level.get_parent()
+	page.ui.get_node("Speed").value = 125
 	suite.click_button("Invert")
 	previous_pitch = cam.pitch
 	suite.click_button("Restore")
@@ -99,6 +102,7 @@ func run(suite: Node, level: Node3D) -> void:
 	Settings.reload()
 	check.call(Settings.read("radius")==3 and Settings.read("sensitivity")==125 and Settings.read("invert_y"),"restore saved settings")
 	check.call(level.view.active.size()==9,"defer loading until resume")
+	suite.key(KEY_ESCAPE)
 	suite.key(KEY_ESCAPE)
 	suite.click_button("Resume")
 	cam.track(level.view.center,level.player.position,Rig.RETURN_SECONDS)

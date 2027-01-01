@@ -6,10 +6,12 @@ const RUN_SPEED := 6.5
 
 
 static func read_motion(yaw: float) -> Vector3:
-	var x := int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A))
-	var z := int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
-	# Mặc định chạy, giữ Shift để đi bộ chậm.
-	return motion(Vector2(x,z),yaw,not Input.is_physical_key_pressed(KEY_SHIFT))
+	var x := int(Settings.held("right")) - int(Settings.held("left"))
+	var z := int(Settings.held("back")) - int(Settings.held("forward"))
+	# Mặc định chạy, giữ phím đi bộ để đi chậm. Tắt "Chạy mặc định" thì ngược lại.
+	var walk_key := Settings.held("walk")
+	var sprint: bool = not walk_key if Settings.read("auto_run") else walk_key
+	return motion(Vector2(x,z),yaw,sprint)
 
 
 ## Giới hạn chiều dài để W+D không chạy nhanh hơn W. Dùng góc đang hiển

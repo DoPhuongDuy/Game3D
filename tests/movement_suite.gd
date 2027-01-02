@@ -65,6 +65,20 @@ func run(suite: Node, level: Node3D) -> void:
 			_put(level.map,Vector3i(x,24,z),World.PLANK)
 			if x >= 528: _put(level.map,Vector3i(x,25,z),World.GRASS)
 	_course(level)
+	# Dùng vật thể thật ngay trước mép sàn cao. Thử đi bộ và chạy với hai hình khác nhau.
+	var stairs := []
+	var half := [false,false]
+	for lane in [513,519]:
+		var stair := preload("res://scripts/building/furniture.gd").new()
+		var record := {"cell":Vector3i(527,25,lane),"kind":"stairs","turn":1,"on":false}
+		if lane==519:
+			var carved := preload("res://scripts/building/carving.gd").new()
+			carved.preset(5)
+			record.carving = carved.bits
+		stair.setup(1,record)
+		level.add_child(stair)
+		stairs.append(stair)
+		check.call(stair.get_child_count()==3,"one mesh and two stair boxes")
 	var actors: Array[Player] = []
 	for lane in LANES:
 		var actor := Player.new()
@@ -102,7 +116,8 @@ func run(suite: Node, level: Node3D) -> void:
 			if i in [4,5] and tick >= 72: dir = Vector3.LEFT
 			if i == 7 and tick == 52: actor.jump_requested = true
 			actor.advance(dir*SPEEDS[i],STEP)
-			if i == 0 and actor.position.y - before.y > 0.9:
+			if i in [0,3] and absf(actor.position.y-25.5)<0.02: half[i/3] = true
+			if i == 0 and actor.position.y - before.y > 0.45:
 				var visual_rise := actor.avatar.global_position.y - before.y
 				eased = visual_rise > 0.0 and visual_rise < 0.5
 			if i in [0,1,2,3,6,7] and tick >= 6:
@@ -114,6 +129,8 @@ func run(suite: Node, level: Node3D) -> void:
 		samples[i].queue_free()
 	check.call(not rollback,"no rollback on oblique approaches")
 	check.call(actors[0].position.x > 532 and actors[0].position.y > 25.99,"walk up one block")
+	for stair in stairs: stair.queue_free()
+	check.call(half[0] and half[1],"walk and run through half-step "+str(half))
 	check.call(eased and is_zero_approx(actors[0].avatar.position.y),"ease feet onto step")
 	check.call(actors[1].position.x > 532,"two-block tunnel")
 	check.call(actors[2].position.x > 532 and actors[2].position.y > 25.99,"step below canopy")

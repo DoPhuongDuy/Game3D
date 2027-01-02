@@ -85,6 +85,15 @@ void fragment() {
 			}
 		} else if (id==6) {
 			c = planks(base,pix,seed);
+		} else if (id==14) {
+			// Vôi có vân mịn, giữ màu sáng trên mảng tường ghép.
+			c *= 0.94+0.07*cluster+0.04*n;
+		} else if (id==15) {
+			// Xếp ngói so le theo hàng, dùng cùng tọa độ thế giới với lưới chunk.
+			float row = floor(pix.y/4.0);
+			float edge = mod(pix.x+row*4.0,8.0);
+			c *= 0.78+0.14*cluster+0.09*n+0.17*mod(pix.y,4.0);
+			if (edge==0.0 || mod(pix.y,4.0)==0.0) c *= 0.60;
 		} else if ((id>=7 && id<=10) || id==13) {
 			c *= 0.59 + cluster*0.66 + n*0.18;
 			if (n>0.89) c = mix(c,vec3(0.74,0.86,0.34),0.13);

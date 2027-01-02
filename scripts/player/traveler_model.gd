@@ -132,7 +132,7 @@ func _mount_hand(forearm: Node3D, id: String, block: int, side: int) -> Node3D:
 	var key := id
 	if id!="":
 		var weapon := Gear.weapon(id)
-		draw = weapon.draw if weapon else Pick.draw
+		draw = _chisel if id=="chisel" else (weapon.draw if weapon else Pick.draw)
 	elif block>0 and Blocks.known(block):
 		draw = _cube.bind(Blocks.find(block).tint)
 		key = "held_block%d" % block
@@ -148,6 +148,13 @@ func _mount_hand(forearm: Node3D, id: String, block: int, side: int) -> Node3D:
 	if silhouette: mesh.material_overlay = silhouette
 	return node
 
+
+## Vẽ cán, đai và lưỡi đục vào Part. _mount_hand gắn vào cẳng tay đang cầm.
+static func _chisel(p: Part) -> void:
+	p.b(-1,-4,-1,2,8,2,Color("ab622e"))
+	p.b(-1,3,-1,2,2,2,Color("ffc258"))
+	p.b(-1,5,0,2,5,1,Color("c8e3de"))
+	p.b(-1,9,0,2,1,1,Color("ffffff"))
 
 static func _cube(p: Part, tint: Color) -> void:
 	p.b(-3,-7,-2,6,6,6,tint)

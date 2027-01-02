@@ -12,6 +12,8 @@ var terrain: Terrain
 var store: Store
 var loaded := {}
 var visible_columns := {}
+## Plot lập chỉ mục vật thể trong thế giới, kể cả khi cột chưa có mesh.
+var plot := preload("res://scripts/building/plot.gd").new()
 
 
 ## Đường dẫn rỗng là thế giới tạm của menu và bài kiểm tra.
@@ -66,6 +68,7 @@ func surface(x: int, z: int) -> int:
 var ignore_locks := false
 
 func can_break(p: Vector3i) -> bool:
+	if plot.supports.has(p): return false
 	if not valid(p) or p.y==0: return false
 	var chunk: Chunk = loaded.get(Chunk.address(p))
 	if not chunk or not chunk.readable: return false
@@ -80,8 +83,10 @@ func can_break(p: Vector3i) -> bool:
 
 ## Đào hoặc đặt một ô. Không thay trực tiếp từ vật liệu đặc này sang loại đặc khác.
 ## Nếu không ghi được, hoàn tác ngay trong RAM trước khi thông báo cho bộ vẽ.
-func edit(p: Vector3i, id: int) -> bool:
+func edit(p: Vector3i, id: int, dismantle := false) -> bool:
 	if not valid(p) or p.y == 0 or not Blocks.known(id): return false
+	# Chặn cả chỉnh sửa trực tiếp lẫn công cụ cũ nếu sửa ô sẽ làm đồ mất sàn.
+	if plot.occupied.has(p) or plot.supports.has(p): return false
 	if not visible_columns.has(Vector2i(p.x,p.z) / CHUNK): return false
 	var chunk: Chunk = loaded.get(Chunk.address(p))
 	if not chunk or not chunk.readable: return false
@@ -89,13 +94,16 @@ func edit(p: Vector3i, id: int) -> bool:
 	var old := chunk.cells[i]
 	var kind := Blocks.find(old)
 	if id == AIR:
-		if not can_break(p): return false
+		# Tháo dỡ chỉ được vượt khóa khi có bằng chứng người chơi đã xây ô này.
+		var constructed := dismantle and plot.receipts.has(p)
+		if old == AIR or (not constructed and not can_break(p)): return false
 	elif not kind.can_receive(): return false
 	chunk.change(i,id)
 	if not store.folder.is_empty() and not store.write(chunk):
 		chunk.change(i,old)
 		storage_issue.emit("Không lưu được. Đã hoàn tác thao tác vừa rồi.")
 		return false
+	if id == AIR: plot.receipts.erase(p)
 	changed.emit(p)
 	return true
 

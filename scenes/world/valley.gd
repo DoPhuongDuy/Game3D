@@ -20,6 +20,8 @@ var interaction: Interaction
 var lamps: Array[Lamp] = []
 var landing: LandingShadow
 var tool: Tool
+const Builder = preload("res://scripts/building/builder.gd")
+var builder: Builder
 var practice: Node3D
 var sun := DirectionalLight3D.new()
 var water := MeshInstance3D.new()
@@ -63,6 +65,11 @@ func _ready() -> void:
 		add_child(tool)
 		tool.setup(map,player,camera)
 		tool.feedback.connect(notice.emit)
+		# Ghép Builder sau khi BlockTool đã nạp kho. HUD truy cập qua valley.builder.
+		builder = Builder.new()
+		add_child(builder)
+		builder.setup(tool,view)
+		tool.builder = builder
 		practice=preload("res://scripts/combat/practice.gd").new()
 		add_child(practice)
 		_setup_interactions()

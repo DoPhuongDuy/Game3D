@@ -17,7 +17,8 @@ const TYPES := [
 	preload("res://scripts/items/ruby.gd"),
 	preload("res://scripts/items/earrings.gd"),
 	preload("res://scripts/items/bangle.gd"),
-	preload("res://scripts/items/ring.gd")
+	preload("res://scripts/items/ring.gd"),
+	preload("res://scripts/items/chisel.gd")
 ]
 static var SLOTS := {
 	"head":["Đầu",""], "chest":["Thân",""], "main":["Tay chính",""], "off":["Tay phụ",""],

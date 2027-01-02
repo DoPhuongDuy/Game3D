@@ -20,6 +20,8 @@ const KEY_DEFAULTS := {
 	"swap": KEY_V, "attack": KEY_X, "heavy": KEY_C, "practice": KEY_T,
 	"view": KEY_G, "turn_left": KEY_Q, "turn_right": KEY_E, "reset_view": KEY_R,
 	"perspective": KEY_F5,
+	# Mở bảng từ chế độ thường. Ba phím sau chỉ có tác dụng khi Builder đang bật.
+	"build": KEY_B, "rotate_piece": KEY_F, "move_piece": KEY_M, "build_page": KEY_TAB,
 }
 const KEY_NAMES := {
 	"forward": "Đi tới", "back": "Đi lùi", "left": "Sang trái", "right": "Sang phải",
@@ -27,6 +29,7 @@ const KEY_NAMES := {
 	"swap": "Đổi tay", "attack": "Đánh", "heavy": "Bổ mạnh", "practice": "Bia tập",
 	"view": "Đổi góc nhìn", "turn_left": "Xoay trái", "turn_right": "Xoay phải", "reset_view": "Về góc chéo",
 	"perspective": "Đổi ngôi nhìn",
+	"build": "Xây dựng", "rotate_piece": "Xoay đồ", "move_piece": "Dời đồ", "build_page": "Đổi nhóm xây",
 }
 ## Phím dành riêng cho hệ thống, không cho gán vào thao tác.
 const RESERVED := [KEY_ESCAPE, KEY_F3, KEY_F8, KEY_CTRL, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]

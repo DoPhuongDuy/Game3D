@@ -15,6 +15,29 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
+	# Bàn đục nhận phím trước kho và menu tạm dừng.
+	if $SceneHost.get_child_count() and not debug_ui.visible:
+		var page = $SceneHost.get_child(0)
+		if page.carving_open:
+			page.carving.key(event.keycode)
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode==KEY_K and GameManager.state==GameManager.State.PLAYING:
+			page.open_carving()
+			get_viewport().set_input_as_handled()
+			return
+	# Ưu tiên hủy dời đồ rồi mới thoát xây. Nhận Tab trước khi UI chuyển tiêu điểm.
+	if not debug_ui.visible and GameManager.state==GameManager.State.PLAYING and $SceneHost.get_child_count():
+		var building = $SceneHost.get_child(0).valley.builder
+		if building and building.enabled and event.keycode==KEY_ESCAPE:
+			if building.moving: building.cancel()
+			else: building.toggle_build()
+			get_viewport().set_input_as_handled()
+			return
+		if building and building.enabled and Settings.is_key(event,"build_page"):
+			building.select(building.index+8)
+			get_viewport().set_input_as_handled()
+			return
 	if Settings.is_key(event,"inventory"):
 		if $SceneHost.get_child_count(): $SceneHost.get_child(0).toggle_inventory()
 		get_viewport().set_input_as_handled()

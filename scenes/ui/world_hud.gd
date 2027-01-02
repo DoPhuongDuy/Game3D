@@ -49,6 +49,9 @@ func message(text: String) -> void:
 
 
 func _process(delta: float) -> void:
+	# Nhường vùng chuột của thanh nhanh cho bảng xây khi chuyển chế độ.
+	if is_instance_valid(valley):
+		mouse_filter = MOUSE_FILTER_IGNORE if valley.builder.enabled else MOUSE_FILTER_STOP
 	time_left = maxf(time_left-delta,0.0)
 	name_left = maxf(name_left-delta,0.0)
 	queue_redraw()
@@ -84,8 +87,9 @@ func _interaction_prompt() -> void:
 	# Dấu thoi vàng đánh dấu vật dùng được bằng chuột phải, không có ô gợi ý phím.
 	if time_left > 0:
 		var w := font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+36
-		_plate(Rect2((1280-w)/2,534,w,40),INK,12)
-		_label(hint,Vector2((1280-w)/2+18,560),17,GOLD)
+		var y := 420 if valley.builder.enabled else 534
+		_plate(Rect2((1280-w)/2,y,w,40),INK,12)
+		_label(hint,Vector2((1280-w)/2+18,y+26),17,GOLD)
 
 
 const Icon = preload("res://scenes/ui/block_icon.gd")
@@ -122,6 +126,8 @@ func _draw() -> void:
 			if Modes.current() != Modes.at(Modes.SURVIVAL): _label(mode.title(),Vector2(190,137),14,Color("beedd0"))
 	if valley.camera.first_person: _crosshair()
 	_interaction_prompt()
+	# Giữ các chỉ số và thông báo ở trên. BuildPalette thay thế 9 ô nhanh ở dưới.
+	if valley.builder.enabled: return
 	# Thanh công cụ, ô tay phụ và chỉ dẫn nằm cùng một dải để chừa chỗ cho địa hình.
 	var bag = valley.tool.bag
 	_plate(Rect2(start-10,622,WIDTH+20,78),INK,18)

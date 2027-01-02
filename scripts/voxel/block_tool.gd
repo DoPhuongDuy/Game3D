@@ -14,6 +14,7 @@ const Items = preload("res://scripts/inventory/items.gd")
 const Modes = preload("res://scripts/modes/modes.gd")
 const REACH := 3.5
 var storage: Storage
+var builder
 var bag: Bag
 var slot: int:
 	get: return bag.selected+1
@@ -75,6 +76,10 @@ func setup(data: World, actor: Player, cam: CameraRig) -> void:
 
 ## Phím 1–9 chọn ô trên thanh công cụ. Chuột chỉ ghi yêu cầu, raycast ở bước vật lý kế.
 func _unhandled_input(event: InputEvent) -> void:
+	# Khi Builder nhận chuột, không đưa cùng cú nhấp vào hàng đợi đào/đánh.
+	if builder and builder.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := int(event.keycode)-int(KEY_0)
 		if key>=1 and key<=Bag.BAR:
@@ -109,7 +114,12 @@ func pick(pixel: Vector2) -> Dictionary:
 	if hit.is_empty(): return {}
 	var normal: Vector3 = hit.normal
 	var point: Vector3 = hit.position
-	return {"cell":Vector3i((point-normal*0.001).floor()),"normal":Vector3i(normal.round())}
+	var result := {"cell":Vector3i((point-normal*0.001).floor()),"normal":Vector3i(normal.round())}
+	if hit.collider.has_meta("furniture"):
+		# Trả thêm ID để Builder chọn đúng đồ cùng điểm chạm để kiểm tra đường nhìn.
+		result.uid = hit.collider.get_meta("furniture")
+		result.point = point
+	return result
 
 
 ## Một nhát cuốc gắn với đúng một ô. Đổi cảnh, mất focus hoặc sửa ô
@@ -145,6 +155,7 @@ func _reachable(cell: Vector3i) -> bool:
 ## Phải đặt từ ô đang chọn. Trái chỉ khởi động nhát cuốc hoặc cú đấm, chưa
 ## thay đổi thế giới. Vũ khí chỉ chém theo hướng khối, không phá địa hình.
 func apply_hit(hit: Dictionary, place: bool) -> bool:
+	if hit.has("uid"): return false
 	if not place and Player.Gear.weapon(player.hand()):
 		player.attack(_direction(hit.cell) if not hit.is_empty() else player.avatar.rotation.y)
 		return false
@@ -183,7 +194,8 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 		if items.is_empty():
 			feedback.emit("Ô trống  ·  I mở kho đồ")
 			return false
-		if not storage.exchange(cell,block,items):
+		# Đặt bình thường cũng để lại biên lai cho công cụ tháo dỡ ở chế độ B.
+		if not storage.exchange(cell,block,items,block if mode.uses_items() else 0):
 			feedback.emit("Không thể đặt hoặc lưu block ở đây")
 			return false
 		player.avatar.reach()
@@ -207,8 +219,10 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 
 
 ## Phá ngay lập tức, không vung tay, không mảnh vỡ, không thông báo. Dùng cho
-## chế độ phá tức thì như Sáng tạo. Kho giữ nguyên nếu chế độ không dùng đồ.
+## chế độ phá tức thì như Sáng tạo. Công trình có biên lai đi qua cùng phép hoàn kho.
 func _break_now(cell: Vector3i, id: int) -> bool:
+	if builder and map.plot.receipts.has(cell):
+		return builder.rules.remove(cell)==""
 	var loot: Array = bag.collect(id) if Modes.current().uses_items() else bag.slots.duplicate()
 	if loot.is_empty() or not storage.exchange(cell,World.AIR,loot):
 		feedback.emit("Không thể phá hoặc lưu khối này")
@@ -237,6 +251,11 @@ func _contact(hand: String) -> void:
 			_chips(cell,Blocks.find(id).tint,4)
 			return
 	damage.clear()
+	if builder and map.plot.receipts.has(cell):
+		var error: String = builder.rules.remove(cell)
+		if error!="": feedback.emit(error)
+		else: _chips(cell,Blocks.find(id).tint)
+		return
 	var loot: Array = bag.collect(id) if Modes.current().uses_items() else bag.slots.duplicate()
 	if not storage.exchange(cell,World.AIR,loot):
 		feedback.emit("Không thể đào hoặc lưu khối này")
@@ -275,6 +294,11 @@ func use_or_place(pixel: Vector2) -> bool:
 	use_wait = USE_REPEAT
 	if not Modes.current().uses_objects(): return false
 	var hit := pick(pixel)
+	if hit.has("uid") and builder:
+		# Không lặp chuột phải trên công tắc, tránh đóng mở liên tục.
+		held[MOUSE_BUTTON_RIGHT] = false
+		builder.use(hit)
+		return true
 	var item = interaction.at_cell(hit.cell) if interaction and not hit.is_empty() else null
 	if item:
 		if not interaction.reachable(item):
@@ -323,6 +347,10 @@ func _repeat_held() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Builder tự xử lý nhắm và xem trước bằng bóng 3D khi đã bật.
+	if builder and builder.enabled:
+		outline.hide()
+		return
 	use_wait = maxf(0.0,use_wait-delta)
 	left_wait = maxf(0.0,left_wait-delta)
 	if not damage.is_empty():

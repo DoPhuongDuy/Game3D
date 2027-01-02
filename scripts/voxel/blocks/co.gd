@@ -5,8 +5,7 @@ const ID := 1
 ## Truyền tên và màu cùng số phím chọn cho lớp cha.
 func _init():
 	super("Cỏ", "91bd54", 1)
-	# Đổi thành true để cho phép đập loại khối này, kể cả khối đã đặt.
-	breakable = false
+	breakable = true
 
 ## Mặt trên dùng màu lá, đáy là đất, các cạnh là lớp rễ màu xanh sẫm.
 func face_color(normal: Vector3i) -> Color:

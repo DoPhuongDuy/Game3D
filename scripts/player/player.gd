@@ -225,7 +225,12 @@ func advance(wish: Vector3, delta: float) -> void:
 ## theo Y ở mép bậc, trọng lực có thể kéo chân xuống lại trước khi qua mép.
 func _step(motion: Vector3) -> bool:
 	if motion.is_zero_approx() or not test_move(global_transform,motion): return false
-	var up := Vector3.UP * (1.0 + STEP_CLEARANCE)
+	# Thử nửa ô trước để qua bậc dưới trần thấp. Vẫn cho leo khối địa hình nguyên.
+	return _try_rise(motion,0.5) or _try_rise(motion,1.0)
+
+## Dò đường nâng, tiến rồi hạ. Chỉ ghi vị trí mới cho advance khi chân chạm mặt ngang.
+func _try_rise(motion: Vector3, height: float) -> bool:
+	var up := Vector3.UP * (height + STEP_CLEARANCE)
 	if test_move(global_transform,up): return false
 	var lifted := global_transform.translated(up)
 	if test_move(lifted,motion): return false
@@ -233,6 +238,6 @@ func _step(motion: Vector3) -> bool:
 	var hit := KinematicCollision3D.new()
 	if not test_move(ahead,-up,hit): return false
 	var rise := up.y + hit.get_travel().y
-	if rise < 0.98 or hit.get_normal().y < 0.9: return false
+	if absf(rise-height) > 0.02 or hit.get_normal().y < 0.9: return false
 	global_position = ahead.origin + hit.get_travel()
 	return true

@@ -10,6 +10,8 @@ const Gear = preload("res://scripts/player/equipment.gd")
 const VERSION := 2
 ## Kho hoặc ô đang chọn vừa đổi. Nhân vật nghe để cập nhật tay cầm và chỉ số.
 signal changed
+## Builder.sync nghe tín hiệu sau khi vật thể và kho đã được ghi cùng nhau.
+signal structures_changed
 var world: World
 var bag := Bag.new()
 var path := ""
@@ -35,6 +37,7 @@ func _init(data: World) -> void:
 func _read() -> int:
 	var cfg := ConfigFile.new()
 	if cfg.load(path)!=OK: return 0
+	if not world.plot.read(cfg): return 0
 	var version: Variant = cfg.get_value("bag","version",0)
 	if not version in [1,VERSION]: return 0
 	var before: Variant = _slots(cfg.get_value("bag","slots",[]),version)
@@ -48,11 +51,17 @@ func _read() -> int:
 	var id: Variant = cfg.get_value("pending","id",-1)
 	if not cell is Vector3i or not world.valid(cell) or not Bag.valid(after): return 0
 	if not id is int or not World.Blocks.known(id): return 0
+	# Bản cũ không lưu giá nên -1 nghĩa là không có biên lai để hoàn.
+	var cost = cfg.get_value("pending","cost",-1)
+	if not cost is int or (cost != -1 and not World.Blocks.known(cost)): return 0
 	var key := World.Chunk.address(cell)
 	var loaded_here := not world.loaded.has(key)
 	world.load_column(Vector2i(key.x,key.z))
 	var readable: bool = world.loaded[key].readable
-	if readable and world.get_block(cell)==id: bag.slots = after
+	# Chỉ nhận cả kho và biên lai mới nếu thay đổi voxel đã tới đĩa.
+	if readable and world.get_block(cell)==id:
+		bag.slots = after
+		world.plot.record(cell,id,cost)
 	if loaded_here:
 		for p: Vector3i in world.loaded.keys():
 			if p.x==key.x and p.z==key.z: world.loaded.erase(p)
@@ -83,7 +92,7 @@ func bring(gear: Gear) -> void:
 
 
 ## Thay tệp nguyên tử. Không ghi đè khi phát hiện bản lưu hỏng.
-func _write(items: Array, cell := Vector3i.ZERO, id := -1) -> bool:
+func _write(items: Array, cell := Vector3i.ZERO, id := -1, cost := -1, layout := {}) -> bool:
 	if locked or not Bag.valid(items): return false
 	if path.is_empty(): return true
 	if DirAccess.make_dir_recursive_absolute(world.store.folder)!=OK: return false
@@ -91,7 +100,10 @@ func _write(items: Array, cell := Vector3i.ZERO, id := -1) -> bool:
 	cfg.set_value("bag","version",VERSION)
 	cfg.set_value("bag","slots",bag.slots if id>=0 else items)
 	cfg.set_value("bag","selected",bag.selected)
+	# Mỗi lần ghi kho đều mang theo bố trí để thao tác đổi tay không làm mất nhà.
+	world.plot.write(cfg,layout.get("objects",world.plot.objects),layout.get("serial",world.plot.serial))
 	if id>=0:
+		cfg.set_value("pending","cost",cost)
 		cfg.set_value("pending","cell",cell)
 		cfg.set_value("pending","id",id)
 		cfg.set_value("pending","slots",items)
@@ -115,10 +127,25 @@ func select(index: int) -> bool:
 
 
 ## Không thay kho nếu chunk từ chối sửa. Giao dịch sau tự thay bản ghi trước.
-func exchange(cell: Vector3i, id: int, items: Array) -> bool:
-	if id==World.AIR and not world.can_break(cell): return false
-	if world.get_block(cell)==id or not _write(items,cell,id): return false
-	if not world.edit(cell,id): return false
+func exchange(cell: Vector3i, id: int, items: Array, cost := -1, dismantle := false) -> bool:
+	var constructed := dismantle and world.plot.receipts.has(cell)
+	if id==World.AIR and not constructed and not world.can_break(cell): return false
+	# Ghi ý định trước, sau đó thay tệp chunk. Nếu lỗi thì giữ nguyên kho trong RAM.
+	if world.get_block(cell)==id or not _write(items,cell,id,cost): return false
+	if not world.edit(cell,id,dismantle): return false
+	# Sau khi thành công mới công bố giá và số lượng cho lần thao tác tiếp theo.
+	world.plot.record(cell,id,cost)
 	bag.slots = items
 	changed.emit()
+	return true
+
+
+## Kho và vật thể nằm trong cùng một lần thay tệp, không có bước ghi chunk.
+func furnish(records: Dictionary, next: int, items: Array) -> bool:
+	if not world.plot.Catalog.valid(records,next): return false
+	if not _write(items,Vector3i.ZERO,-1,-1,{"objects":records,"serial":next}): return false
+	world.plot.install(records,next)
+	bag.slots = items
+	changed.emit()
+	structures_changed.emit()
 	return true

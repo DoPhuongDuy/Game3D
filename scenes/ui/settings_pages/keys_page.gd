@@ -6,9 +6,10 @@ extends RefCounted
 func build(p) -> void:
 	p._title("Phím tắt")
 	var actions := Settings.KEY_DEFAULTS.keys()
+	# Chia 20 thao tác thành hai cột, chừa hàng cuối cho nút lưu và đặt lại.
 	for i in actions.size():
 		var action: String = actions[i]
-		var at := Vector2(p.LEFT_X if i<8 else p.RIGHT_X,124+(i%8)*p.ROW)
+		var at := Vector2(p.LEFT_X if i<10 else p.RIGHT_X,116+(i%10)*46)
 		p._button("Key_"+action,int(at.x),int(at.y),p.HALF,p._listen.bind(action))
 
 

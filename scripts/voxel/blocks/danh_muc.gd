@@ -17,6 +17,9 @@ const TYPES := [
 	preload("res://scripts/voxel/blocks/duong_mon.gd"),
 	preload("res://scripts/voxel/blocks/tuyet.gd"),
 	preload("res://scripts/voxel/blocks/reu.gd"),
+	# Hai ID mới 14 và 15, không thay thứ tự phím tắt của kho cũ.
+	preload("res://scripts/voxel/blocks/voi.gd"),
+	preload("res://scripts/voxel/blocks/ngoi.gd"),
 ]
 static var _by_id := {}
 static var _by_slot := {}

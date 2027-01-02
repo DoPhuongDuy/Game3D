@@ -94,6 +94,7 @@ func run() -> void:
 	click_button("Start")
 	check(GameManager.scene_id == "scene.preview", "start button")
 	await capture("preview")
+	await preload("res://tests/building_suite.gd").new().run(self,host.get_child(0).valley)
 	# Game không tặng đồ. Phát một bộ đồ thử nghiệm để kiểm tra chiến đấu và kho.
 	var kit = preload("res://scripts/player/equipment.gd").new({"chest":"steel","main":"sword","off":"shield"})
 	host.get_child(0).valley.tool.storage.bring(kit)
@@ -125,6 +126,9 @@ func run() -> void:
 	await capture("pause")
 	click_button("Resume")
 	check(not get_tree().paused, "resume button")
+	# Dùng cảnh tạm của --test để chụp nhà mẫu, không chạm vào dữ liệu người chơi.
+	if "--capture" in OS.get_cmdline_user_args():
+		await preload("res://tests/building_suite.gd").new().showroom(self,host.get_child(0).valley)
 	click_button("Pause")
 	click_button("Menu")
 	check(GameManager.scene_id == "scene.menu", "return button")

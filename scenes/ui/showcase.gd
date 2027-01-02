@@ -12,11 +12,29 @@ var valley := Valley.new()
 var ui := CanvasLayer.new()
 var hud: HUD
 var options := false
+var carving
+var carving_open := false
 var inventory_open := false
 var wardrobe_open := false
 var bold := SystemFont.new()
 var first_button: Button
 var settings_panel := preload("res://scenes/ui/settings_panel.gd").new()
+
+## Kiểm tra hai tay trước khi tạm dừng. HUD nhận lý do nếu không mở được.
+func open_carving() -> void:
+	if GameManager.state!=GameManager.State.PLAYING: return
+	var msg: String = valley.builder.equip_chisel()
+	if msg!="":
+		hud.message(msg)
+		return
+	carving_open = true
+	if not GameManager.toggle_pause(): carving_open = false
+
+## Trả điều khiển cho thế giới. Phôi chưa đặt không làm thay đổi số gỗ.
+func close_carving() -> void:
+	carving_open = false
+	carving = null
+	GameManager.toggle_pause()
 
 func _ready() -> void:
 	bold.font_names = PackedStringArray(["Segoe UI","Arial"])
@@ -94,6 +112,10 @@ func _build() -> void:
 		child.queue_free()
 	hud = null
 	first_button = null
+	if carving_open:
+		carving = preload("res://scenes/ui/carving_panel.gd").new()
+		carving.build(self)
+		return
 	if inventory_open:
 		var bag_ui := preload("res://scenes/ui/inventory_panel.gd").new()
 		bag_ui.name = "Inventory"
@@ -113,7 +135,7 @@ func _build() -> void:
 		return
 	elif is_menu:
 		_panel(Rect2(112,148,197,34),INK,17)
-		_text("G A M E 3 D     /    03",131,153,16,PAPER)
+		_text("G A M E 3 D     /    04",131,153,16,PAPER)
 		_text("Bến Thông",105,183,81)
 		_text("Thế giới voxel    ·    1.024 × 1.024",114,292,23)
 		_button("Start","Vào thế giới     →",113,361,302,_go_preview,true)
@@ -127,6 +149,12 @@ func _build() -> void:
 		hud.valley = valley
 		ui.add_child(hud)
 		valley.notice.connect(hud.message)
+		# Bảng chỉ đọc Builder của Valley hiện tại. Tạm dừng có thể dựng lại UI mà không mất đồ.
+		var palette := preload("res://scenes/ui/build_palette.gd").new()
+		palette.build = valley.builder
+		ui.add_child(palette)
+		_button("Build",Settings.key_name(Settings.key("build"))+"    Xây dựng",1040,230,202,valley.builder.toggle_build,true).focus_mode = Control.FOCUS_NONE
+		_button("Chisel","K    Đục gỗ",1040,296,202,open_carving).focus_mode = Control.FOCUS_NONE
 		_button("Pause","Esc    Tạm dừng",1040,32,202,GameManager.toggle_pause)
 		# Trả phím Space cho nhân vật ngay sau khi người chơi nhấn nút.
 		var reset := _button("ResetView","R    Góc chéo",1040,98,202,valley.camera.reset_pitch)
@@ -134,7 +162,7 @@ func _build() -> void:
 		reset.tooltip_text = "Khôi phục độ nghiêng, giữ hướng xoay và mức zoom"
 		_button("Bag","I    Kho đồ",1040,164,202,toggle_inventory).focus_mode = Control.FOCUS_NONE
 	if is_menu and not options:
-		_text("v0.3.3     •     KHO ĐỒ VÀ VŨ KHÍ",40,662,16,INK)
+		_text("v0.4.1     •     XÂY DỰNG VÀ NHÀ Ở",40,662,16,INK)
 		_text("F3    Chẩn đoán",1107,660,18,INK)
 	if is_menu or options or GameManager.state == GameManager.State.PAUSED:
 		first_button.grab_focus()

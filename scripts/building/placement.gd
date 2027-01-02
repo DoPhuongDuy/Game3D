@@ -56,12 +56,19 @@ func check(kind: String, cell: Vector3i, turn: int, moving := 0, draft := {}) ->
 		for side in [Vector3i.UP,Vector3i.DOWN,Vector3i.LEFT,Vector3i.RIGHT,Vector3i.BACK,Vector3i.FORWARD]:
 			if world.get_block(cell+side)!=World.AIR: attached = true
 		if not attached: return "Cần một mặt khối để đặt"
-	# Phôi đục lấy đúng một khối đang cầm. Dời đồ đã trả tiền không cần dụng cụ.
+	# Thành phẩm đã trả nguyên liệu tại xưởng. Chỉ đặt đúng món ở ô tay chính.
+	if not moving and draft.has("item"):
+		var id := store.bag.held()
+		if id!=draft.item or Store.Items.Furniture.kind(id)!=kind: return "Cần cầm đúng vật phẩm"
+		if id>=Store.Items.Furniture.CUSTOM and not store.furniture.designs.has(id): return "Thiếu dữ liệu mẫu"
+		return ""
+	# Kiểm tra bản đục trực tiếp khi nhập bố trí cũ.
 	if not moving and not draft.is_empty():
-		if kind not in ["stairs","chair"] or not preload("res://scripts/building/carving.gd").valid(draft.get("carving")): return "Mẫu đục lỗi"
+		if kind not in Catalog.CARVABLE or not preload("res://scripts/building/carving.gd").valid(draft.get("carving")): return "Mẫu đục lỗi"
 		if store.bag.at("off")!=Store.Items.code("chisel"): return "Cần đục tay trái"
 		if store.bag.held()!=draft.stock or draft.stock not in [World.WOOD,World.PLANK]: return "Cầm lại phôi gỗ"
 		return ""
+	if not moving and kind=="solid": return "Cần phôi từ xưởng đục"
 	if not moving and Modes.current().uses_items() and Materials.count(store.bag,material(kind)) < spec[2]:
 		return "Thiếu vật liệu"
 	return ""
@@ -87,9 +94,12 @@ func put(kind: String, cell: Vector3i, turn: int, moving := 0, draft := {}) -> S
 			records[moving] = old.merged({"cell":cell,"turn":turn},true)
 		else:
 			records[next] = dict_for(kind,cell,turn,kind in ["lamp","forge"],paid)
-			if not draft.is_empty():
-				records[next].carving = draft.carving.duplicate()
-				records[next].stock = draft.stock
+			if draft.has("item"): records[next].inventory_item = true
+			var design: Dictionary = store.furniture.designs.get(draft.item,{}) if draft.has("item") else draft
+			if design.has("carving"):
+				records[next].carving = design.carving.duplicate()
+				records[next].stock = design.stock
+				records[next].decorated = design.get("decorated",false)
 			next += 1
 		if store.furnish(records,next,items): return ""
 	return "Không lưu được công trình"
@@ -106,8 +116,15 @@ func remove(cell: Vector3i) -> String:
 	if uid:
 		var records := world.plot.objects.duplicate()
 		var old: Dictionary = records[uid]
+		if old.kind=="chest" and store.cargo.bins.has(uid): return "Lấy hết đồ trong rương trước"
+		# Đồ lấy từ kho trở về đúng dạng thành phẩm, giữ cả những ô đã đục.
+		if old.get("inventory_item",false) and old.paid:
+			records.erase(uid)
+			return _recover(old,records)
 		var spec: Array = Catalog.LIST[old.kind]
-		var items := Materials.change(store.bag,old.stock if old.has("carving") else spec[1],spec[2] if old.paid else 0)
+		# Một phôi đục chỉ tốn một khối, kể cả khi mẫu xây sẵn tốn hai.
+		var amount: int = 1 if old.has("carving") else spec[2]
+		var items := Materials.change(store.bag,old.stock if old.has("carving") else spec[1],amount if old.paid else 0)
 		if items.is_empty(): return "Kho đầy"
 		records.erase(uid)
 		return "" if store.furnish(records,world.plot.serial,items) else "Không lưu được kho"
@@ -118,6 +135,18 @@ func remove(cell: Vector3i) -> String:
 	var refund := Materials.change(store.bag,cost,1 if cost else 0)
 	if refund.is_empty(): return "Kho đầy"
 	return "" if store.exchange(cell,World.AIR,refund,-1,true) else "Không tháo được khối"
+
+## Hoàn thành phẩm trong cùng giao dịch tháo đồ. Kho đầy hoặc lỗi ghi thì giữ vật tại chỗ.
+func _recover(old: Dictionary, records: Dictionary) -> String:
+	var id := Store.Items.Furniture.standard(old.kind)
+	if old.has("carving"):
+		var design := {"model":old.kind,"stock":old.stock,"carving":old.carving,"decorated":old.get("decorated",false)}
+		id = store.furniture.code_for(design)
+		store.furniture.designs[id] = design
+	var items := store.bag.collect(id)
+	if not items.is_empty() and store.furnish(records,world.plot.serial,items): return ""
+	store.furniture.retain(store.bag.slots+store.cargo.references())
+	return "Kho đầy" if items.is_empty() else "Không lưu được kho"
 
 ## Đổi trạng thái theo ID và ghi vào kho. Builder.sync nhận tín hiệu để thay hình và va chạm.
 func toggle(uid: int) -> String:

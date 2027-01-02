@@ -3,9 +3,13 @@ extends RefCounted
 const Land = preload("res://scripts/world/world_spec.gd")
 const Chunk = preload("res://scripts/world/chunk.gd")
 const CENTER := 520
+const Ground = preload("res://scripts/world/biome_ground.gd")
 var hills := FastNoiseLite.new()
 var detail := FastNoiseLite.new()
 var seed_value: int
+## Bản đồ năm lục địa được cấp bởi Valley. Bản lưu thung lũng cũ không dùng lớp này.
+const Atlas = preload("res://scripts/world/continents.gd")
+var atlas: Atlas
 
 
 ## Mỗi thế giới có seed riêng. Không phụ thuộc thứ tự đi đến từng chunk.
@@ -27,6 +31,7 @@ func river(z: float) -> float:
 
 ## Trả số lớp đất đặc. Bản đồ toàn cảnh cũng dùng hàm này, không cần nạp block.
 func elevation(x: int, z: int) -> int:
+	if atlas: return atlas.sample(x,z).y
 	var dx := absf(x + 0.5 - CENTER)
 	var dz := absf(z - CENTER)
 	var bank := absf(x + 0.5 - river(z)) - 3.4
@@ -45,6 +50,7 @@ func elevation(x: int, z: int) -> int:
 
 ## Chọn vật liệu bề mặt độc lập với chiều cao để dễ sửa quy luật sinh cảnh.
 func cap(x: int, z: int, height: int) -> int:
+	if atlas: return Ground.surface(atlas.sample(x,z).x,height)
 	if height <= 6: return Land.SAND
 	if height >= 17: return Land.SNOW
 	if height >= 14: return Land.ROCK
@@ -62,14 +68,16 @@ func generate(column: Vector2i, scenery: bool) -> Array:
 		for x in Chunk.SIDE:
 			var wx := origin.x + x
 			var wz := origin.y + z
-			var height := elevation(wx, wz)
-			var surface := cap(wx, wz, height)
+			# Tính khí hậu một lần cho cả cột rồi chuyển cho bộ xếp lớp vật liệu.
+			var data := atlas.sample(wx,wz) if atlas else Vector2i(0,elevation(wx,wz))
+			var height := data.y
+			var surface := Ground.surface(data.x,height) if atlas else cap(wx,wz,height)
 			for y in height:
-				var id := Land.ROCK if y < height - 3 else Land.SOIL
-				if y == height - 1:
-					id = surface
+				var id := surface
+				if y<height-1:
+					id = Ground.below(data.x,height-y-1) if atlas else (Land.ROCK if y < height-3 else Land.SOIL)
 				chunks[y / 16].cells[x + z * 16 + (y % 16) * 256] = id
-	if scenery:
+	if scenery and not atlas:
 		_decorate(origin, chunks)
 	return chunks
 

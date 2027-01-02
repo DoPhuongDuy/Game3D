@@ -21,6 +21,8 @@ const HEAD_CLEARANCE := 0.03
 const STEP_CLEARANCE := 0.006
 var avatar := Model.new()
 var yaw := PI / 4.0
+## Valley truyền giới hạn thế giới hiện tại trước khi nhân vật bắt đầu di chuyển.
+var world_width := Spec.WIDTH
 var spawn := Vector3.ZERO
 var jump_requested := false
 const Modes = preload("res://scripts/modes/modes.gd")
@@ -194,8 +196,8 @@ func advance(wish: Vector3, delta: float) -> void:
 	if is_on_floor() and not swimming and mode.takes_damage():
 		stats.land(drop_speed)
 	# Chặn mép thế giới kể cả khi đang nhảy ở góc bản đồ.
-	position.x = clampf(position.x,RADIUS,Spec.WIDTH-RADIUS)
-	position.z = clampf(position.z,RADIUS,Spec.WIDTH-RADIUS)
+	position.x = clampf(position.x,RADIUS,world_width-RADIUS)
+	position.z = clampf(position.z,RADIUS,world_width-RADIUS)
 	# Hỏi thế giới về mặt sàn hiện tại ở điểm xuất phát. Cầu có thể đã
 	# bị chỉnh sửa hoặc chunk chứa cầu đã được dỡ khỏi bộ nhớ.
 	if not mode.takes_damage(): stats.hp = stats.max_hp

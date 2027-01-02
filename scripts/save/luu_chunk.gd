@@ -2,6 +2,8 @@ extends RefCounted
 ## Mỗi chunk đã sửa có một tệp riêng. Tên dựa trên tọa độ nên không phụ thuộc tên hiển thị.
 const Chunk = preload("res://scripts/world/chunk.gd")
 const Blocks = preload("res://scripts/voxel/blocks/danh_muc.gd")
+## CHK2 dùng hai byte cho X và Z khi vượt 255, Y vẫn chỉ cần một byte.
+const WIDE := 0x324b4843
 const MAGIC := 0x314b4843 # CHK1
 var folder := ""
 var seed_value: int
@@ -23,11 +25,14 @@ func read(chunk: Chunk) -> bool:
 	if folder.is_empty() or not FileAccess.file_exists(path):
 		return true
 	var f := FileAccess.open(path, FileAccess.READ)
-	if not f or f.get_length() < 13 or f.get_32() != MAGIC or f.get_32() != seed_value:
-		return false
-	var key := Vector3i(f.get_8(),f.get_8(),f.get_8())
+	if not f or f.get_length() < 13: return false
+	var tag := f.get_32()
+	if tag not in [MAGIC,WIDE] or f.get_32()!=seed_value: return false
+	var header := 15 if tag==WIDE else 13
+	if f.get_length()<header: return false
+	var key := Vector3i(f.get_16(),f.get_8(),f.get_16()) if tag==WIDE else Vector3i(f.get_8(),f.get_8(),f.get_8())
 	var count := f.get_16()
-	if key != chunk.key or count > Chunk.COUNT or f.get_length() != 13 + count * 3:
+	if key != chunk.key or count > Chunk.COUNT or f.get_length() != header + count * 3:
 		return false
 	var changes := {}
 	for n in count:
@@ -52,15 +57,17 @@ func write(chunk: Chunk) -> bool:
 	var path := path_for(chunk.key)
 	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if not f: return false
-	f.store_32(MAGIC)
+	var wide := chunk.key.x>255 or chunk.key.z>255
+	f.store_32(WIDE if wide else MAGIC)
 	f.store_32(seed_value)
 	for axis in 3:
-		f.store_8(chunk.key[axis])
+		if wide and axis!=1: f.store_16(chunk.key[axis])
+		else: f.store_8(chunk.key[axis])
 	f.store_16(chunk.edits.size())
 	for i in chunk.edits:
 		f.store_16(i)
 		f.store_8(chunk.edits[i])
 	f.flush()
-	var ok := f.get_error() == OK and f.get_length() == 13 + chunk.edits.size() * 3
+	var ok := f.get_error() == OK and f.get_length() == (15 if wide else 13) + chunk.edits.size() * 3
 	f.close()
 	return ok and DirAccess.rename_absolute(path + ".tmp",path) == OK

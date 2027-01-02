@@ -33,6 +33,8 @@ func can_fly() -> bool: return move.fly
 func always_flying() -> bool: return move.always_fly
 func collides() -> bool: return move.collide
 func fly_speed() -> float: return move.fly_speed
+## Sửa khối mà không tốn vật phẩm thì kho mở thêm bảng lấy mọi món, như Sáng tạo.
+func has_catalog() -> bool: return build.edits and not build.uses_items
 
 
 ## Lời nhắc khi thử làm việc chế độ này không cho.

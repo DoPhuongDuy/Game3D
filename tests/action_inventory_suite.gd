@@ -4,6 +4,7 @@ const World = preload("res://scripts/world/the_gioi_lon.gd")
 const Store = preload("res://scripts/save/inventory_store.gd")
 const Bag = preload("res://scripts/inventory/backpack.gd")
 const Items = preload("res://scripts/inventory/items.gd")
+const Model = preload("res://scripts/player/traveler_model.gd")
 var root: Window
 
 
@@ -15,6 +16,86 @@ func _click(pos: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	root.push_input(mouse,true)
 	mouse.pressed = false
 	root.push_input(mouse,true)
+
+
+## Kiểm tra lưỡi từ chắn tay đến mũi, cộng bề rộng hai ô nhỏ vào hộp thân.
+## Đưa đoạn kiếm về tọa độ từng phần cơ thể sau khi khớp mềm đã cập nhật.
+func _blade_clear(parts: Array, base: Vector3, tip: Vector3) -> bool:
+	for part: MeshInstance3D in parts:
+		var box := part.get_aabb().grow(2.0)
+		if box.intersects_segment(part.to_local(base),part.to_local(tip))!=null:
+			print("collision ",part.get_path()," ",base," ",tip)
+			return false
+	return true
+
+
+## Chạy đủ combo trên mô hình có mũ và khiên, không thay đổi nhân vật hoặc kho thật.
+func _sword_paths(suite: Node, check: Callable) -> void:
+	var actor := Model.new()
+	actor.profile = Model.Look.new()
+	actor.profile.gear.worn.main = "sword"
+	actor.profile.gear.worn.off = "shield"
+	actor.profile.gear.worn.head = "steel_helm"
+	suite.add_child(actor)
+	var parts := [actor.upper.get_node("Torso"),actor.upper.get_node("Waist/Belt"),actor.upper.get_node("Face"),actor.upper.get_node("Headgear"),actor.off_item]
+	for limb in actor.legs+actor.shins+[actor.arms[1],actor.forearms[1]]:
+		parts.append(limb.get_child(0))
+	_check_swings(actor,parts,check,"shield")
+	# Tháo khiên, đo lại cả biên độ tay trống và khoảng hở với lưỡi kiếm.
+	parts.erase(actor.off_item)
+	actor.profile.gear.worn.off = ""
+	actor.refresh_gear("off")
+	_check_swings(actor,parts,check,"free")
+	actor.free()
+
+
+## Đo riêng khớp trái so với ngực để xoay toàn thân không làm sai kết quả.
+func _check_swings(actor: Model, parts: Array, check: Callable, hand: String) -> void:
+	for fps: int in [30,60,120]:
+		var dt := 1.0/fps
+		for i in fps: actor.animate(6.5,dt,Model.Motion.State.RUN)
+		for cut in 3:
+			var clear := true
+			var impact := false
+			var flex := 0.0
+			var twist := 0.0
+			var sweep := Vector2(INF,-INF)
+			var arc := Vector2(INF,-INF)
+			var forward := 0.0
+			var back := 0.0
+			var elbow := Vector2(INF,-INF)
+			actor.strike(cut)
+			while actor.swing_time>0:
+				var before := actor.action.progress
+				actor.animate(0,dt,Model.Motion.State.IDLE)
+				# Đo góc gập và xoắn thật giữa đai và ngực sau khi khớp ổn định.
+				forward = maxf(forward,-actor.arms[1].rotation.x)
+				back = maxf(back,actor.arms[1].rotation.x)
+				var bend := actor.forearms[1].rotation.x
+				elbow = Vector2(minf(elbow.x,bend),maxf(elbow.y,bend))
+				var waist: Vector3 = actor.upper.get_node("Waist").rotation
+				sweep = Vector2(minf(sweep.x,actor.upper.rotation.y),maxf(sweep.y,actor.upper.rotation.y))
+				flex = maxf(flex,absf(waist.x))
+				twist = maxf(twist,absf(waist.y))
+				var base := actor.hand_item.to_global(Vector3.DOWN*5)
+				var tip := actor.hand_item.to_global(Vector3.DOWN*21)
+				# Đo cung mũi kiếm thật, độc lập với góc ngực và vệt sáng.
+				var yaw := atan2(tip.x,tip.z)
+				arc = Vector2(minf(arc.x,yaw),maxf(arc.y,yaw))
+				if clear and not _blade_clear(parts,base,tip):
+					print("phase ",actor.action.progress)
+					clear = false
+				if before<actor.action.contact and actor.action.progress>=actor.action.contact:
+					impact = tip.z>29 and absf(tip.x)<10
+			var label := hand+" "+str(cut)+" @ "+str(fps)
+			var scale := 0.6 if hand=="shield" else 1.0
+			check.call(forward>0.72*scale and back>0.42*scale,"left shoulder counter swing "+label)
+			check.call(elbow.y-elbow.x>0.24*scale,"left elbow bends "+label)
+			if cut<2: check.call(arc.y-arc.x>deg_to_rad(245),"deep blade arc "+label)
+			check.call(sweep.y-sweep.x>deg_to_rad(90 if cut==2 else 145),"chest rotation "+label)
+			check.call(flex>0.24 and twist>0.20,"sword waist bend "+label)
+			check.call(clear,"sword outside body "+label)
+			check.call(impact,"sword forward at contact "+label)
 
 
 func _storage(check: Callable) -> void:
@@ -112,6 +193,7 @@ func _minecraft_bag(check: Callable) -> void:
 func run(suite: Node, scene: Node) -> void:
 	var check: Callable = suite.check
 	_storage(check)
+	_sword_paths(suite,check)
 	var level = scene.valley
 	var player = level.player
 	var tool = level.tool

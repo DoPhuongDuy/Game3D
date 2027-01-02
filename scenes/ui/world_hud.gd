@@ -49,9 +49,6 @@ func message(text: String) -> void:
 
 
 func _process(delta: float) -> void:
-	# Nhường vùng chuột của thanh nhanh cho bảng xây khi chuyển chế độ.
-	if is_instance_valid(valley):
-		mouse_filter = MOUSE_FILTER_IGNORE if valley.builder.enabled else MOUSE_FILTER_STOP
 	time_left = maxf(time_left-delta,0.0)
 	name_left = maxf(name_left-delta,0.0)
 	queue_redraw()
@@ -85,9 +82,12 @@ func _interaction_prompt() -> void:
 	elif is_instance_valid(target):
 		_marker(target.global_position+Vector3.UP*0.6,GOLD)
 	# Dấu thoi vàng đánh dấu vật dùng được bằng chuột phải, không có ô gợi ý phím.
+	if time_left<=0 and valley.ground and valley.ground.prompt!="":
+		_plate(Rect2(450,534,380,38),INK,12)
+		_label(valley.ground.prompt,Vector2(468,559),17,GOLD)
 	if time_left > 0:
 		var w := font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+36
-		var y := 420 if valley.builder.enabled else 534
+		var y := 534
 		_plate(Rect2((1280-w)/2,y,w,40),INK,12)
 		_label(hint,Vector2((1280-w)/2+18,y+26),17,GOLD)
 
@@ -103,10 +103,16 @@ func _draw() -> void:
 	var feet: Vector3 = valley.player.position
 	# Nền tối giúp đọc số liệu khi zoom vào khu vực cây hoặc nước.
 	_plate(Rect2(28,25,295,79),INK,15)
-	_label("Bến Thông",Vector2(47,57),23,PAPER)
+	# Tên vùng lấy từ cùng bảng mã với bản đồ P, kể cả khi bơi giữa hai đảo.
+	var atlas = valley.map.terrain.atlas
+	var place: String = atlas.NAMES[atlas.region(floori(feet.x),floori(feet.z))] if atlas else "Bến Thông"
+	_label(place,Vector2(47,57),21,PAPER)
 	_label("X %d   Z %d" % [floori(feet.x),floori(feet.z)],Vector2(179,55),15,GOLD)
 	var loading: bool = view.batch != null or view.radius != view.requested_radius
 	var counts := "%d vùng  ·  %d chunk  ·  %s" % [view.active.size(),view.chunks.size(),"Đang nạp" if loading else "Đã nạp"]
+	if atlas:
+		var data: Vector2i = atlas.sample(floori(feet.x),floori(feet.z))
+		counts = "%s   ·   %s" % [atlas.Biomes.NAMES[data.x],"Đang nạp" if loading else "Đã nạp"]
 	_label(counts,Vector2(47,85),15,Color("beedd0"))
 	if not valley.camera.wide:
 		var state: String = Motion.NAMES[valley.player.state]
@@ -126,8 +132,22 @@ func _draw() -> void:
 			if Modes.current() != Modes.at(Modes.SURVIVAL): _label(mode.title(),Vector2(190,137),14,Color("beedd0"))
 	if valley.camera.first_person: _crosshair()
 	_interaction_prompt()
-	# Giữ các chỉ số và thông báo ở trên. BuildPalette thay thế 9 ô nhanh ở dưới.
-	if valley.builder.enabled: return
+	# Vẫn hiện thanh nhanh khi cầm đồ xây và gợi ý thao tác đặt.
+	# Giữ thông tin nhà sau khi bỏ bảng xây, đồng thời báo lý do bóng đỏ.
+	var build = valley.builder
+	if not build.housing.houses.is_empty():
+		var nearest: Dictionary = build.housing.houses.values()[0]
+		for home in build.housing.houses.values():
+			if Vector3(home.door).distance_to(valley.player.position)<Vector3(nearest.door).distance_to(valley.player.position): nearest = home
+		if Vector3(nearest.door).distance_to(valley.player.position)<16:
+			_plate(Rect2(421,32,438,36),INK,12)
+			_label("%s   ·   %d ô sàn   ·   %d nội thất   ·   %d/3" % [nearest.id,nearest.area,nearest.furniture,nearest.quality],Vector2(442,56),16,PAPER)
+	if valley.builder.kind!="":
+		var tip := "F  Xoay   ·   Phải  Đặt   ·   M  Dời   ·   Trái  Tháo"
+		if valley.builder.moving: tip = "F  Xoay   ·   Phải  Đặt   ·   Esc  Hủy dời"
+		if build.ghost.visible and build.status!="": tip = build.status+"   ·   F  Xoay   ·   Phải  Đặt"
+		_plate(Rect2(420,484,440,34),INK,12)
+		_label(tip,Vector2(440,507),16,GOLD)
 	# Thanh công cụ, ô tay phụ và chỉ dẫn nằm cùng một dải để chừa chỗ cho địa hình.
 	var bag = valley.tool.bag
 	_plate(Rect2(start-10,622,WIDTH+20,78),INK,18)
@@ -142,7 +162,7 @@ func _draw() -> void:
 func _slot(rect: Rect2, item: int, count: int, tag: String, active: bool) -> void:
 	_plate(rect,GOLD if active else Color("2c5551"),9)
 	_label(tag,rect.position+Vector2(5,16),13,INK if active else PAPER)
-	Stack.paint(self,item,rect.get_center()+Vector2(0,2),38)
+	Stack.paint(self,item,rect.get_center()+Vector2(0,2),38,valley.tool.storage.furniture)
 	if count>1: _label(str(count),rect.position+Vector2(25,51),13,INK if active else PAPER)
 
 

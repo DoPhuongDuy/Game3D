@@ -13,8 +13,39 @@ var ui := CanvasLayer.new()
 var hud: HUD
 var options := false
 var carving
+var pattern := {}
+
+## Mở thư viện hoặc chuyển mẫu đã chọn cho trình đục mà vẫn giữ thế giới tạm dừng.
+func pick_pattern(kind := "", shape := {}, offset := 0) -> void:
+	pattern = {"kind":kind,"shape":shape,"offset":offset}
+	_build()
+
 var carving_open := false
 var inventory_open := false
+var item_page
+
+## Bản đồ đọc vị trí lúc mở và dùng chung cơ chế tạm dừng với kho.
+func open_atlas() -> void:
+	if GameManager.state!=GameManager.State.PLAYING or not valley.map.terrain.atlas: return
+	item_page = preload("res://scenes/ui/atlas_panel.gd").new()
+	if not GameManager.toggle_pause(): item_page = null
+
+## Mở đúng một bảng trong lúc tạm dừng. UID 0 là chế tạo, còn lại là rương trên bản đồ.
+func open_items(uid := 0) -> void:
+	if GameManager.state!=GameManager.State.PLAYING or not Modes.current().uses_objects(): return
+	if uid:
+		if valley.map.plot.objects.get(uid,{}).get("kind")!="chest": return
+		item_page = preload("res://scenes/ui/chest_panel.gd").new()
+		item_page.uid = uid
+	else:
+		item_page = preload("res://scenes/ui/craft_panel.gd").new()
+	if not GameManager.toggle_pause(): item_page = null
+
+## Trả chuột và phím cho thế giới sau khi giao dịch kết thúc.
+func close_items() -> void:
+	item_page = null
+	GameManager.toggle_pause()
+
 var wardrobe_open := false
 var bold := SystemFont.new()
 var first_button: Button
@@ -27,6 +58,7 @@ func open_carving() -> void:
 	if msg!="":
 		hud.message(msg)
 		return
+	pattern.clear()
 	carving_open = true
 	if not GameManager.toggle_pause(): carving_open = false
 
@@ -42,6 +74,7 @@ func _ready() -> void:
 	# Khởi tạo thế giới qua cùng một lớp ở cả menu và cảnh chơi.
 	valley.is_menu = is_menu
 	add_child(valley)
+	if not is_menu: valley.builder.chest_requested.connect(open_items)
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui)
 	EventBus.state_changed.connect(_on_state)
@@ -112,9 +145,16 @@ func _build() -> void:
 		child.queue_free()
 	hud = null
 	first_button = null
+	if item_page:
+		item_page.build(self)
+		return
 	if carving_open:
-		carving = preload("res://scenes/ui/carving_panel.gd").new()
-		carving.build(self)
+		if pattern.get("shape",{}).is_empty():
+			carving = preload("res://scenes/ui/pattern_library.gd").new()
+			carving.build(self)
+		else:
+			carving = preload("res://scenes/ui/carving_panel.gd").new()
+			carving.build(self,pattern.kind,pattern.shape)
 		return
 	if inventory_open:
 		var bag_ui := preload("res://scenes/ui/inventory_panel.gd").new()
@@ -137,11 +177,12 @@ func _build() -> void:
 		_panel(Rect2(112,148,197,34),INK,17)
 		_text("G A M E 3 D     /    04",131,153,16,PAPER)
 		_text("Bến Thông",105,183,81)
-		_text("Thế giới voxel    ·    1.024 × 1.024",114,292,23)
-		_button("Start","Vào thế giới     →",113,361,302,_go_preview,true)
-		_button("Appearance","Ngoại hình",113,432,302,_open_wardrobe)
-		_button("Options","Cài đặt",113,503,302,_open_settings)
-		_button("Exit","Thoát",113,574,302,get_tree().quit)
+		_text("20 biome    ·    10.240 × 10.240",114,292,23)
+		_button("Start","Năm lục địa     →",113,325,302,_go_preview,true)
+		_button("Legacy","Bến Thông cũ",113,390,302,_go_preview.bind(true))
+		_button("Appearance","Ngoại hình",113,455,302,_open_wardrobe)
+		_button("Options","Cài đặt",113,520,302,_open_settings)
+		_button("Exit","Thoát",113,585,302,get_tree().quit)
 	elif GameManager.state == GameManager.State.PAUSED:
 		_game_menu()
 	else:
@@ -149,12 +190,11 @@ func _build() -> void:
 		hud.valley = valley
 		ui.add_child(hud)
 		valley.notice.connect(hud.message)
-		# Bảng chỉ đọc Builder của Valley hiện tại. Tạm dừng có thể dựng lại UI mà không mất đồ.
-		var palette := preload("res://scenes/ui/build_palette.gd").new()
-		palette.build = valley.builder
-		ui.add_child(palette)
 		_button("Build",Settings.key_name(Settings.key("build"))+"    Xây dựng",1040,230,202,valley.builder.toggle_build,true).focus_mode = Control.FOCUS_NONE
-		_button("Chisel","K    Đục gỗ",1040,296,202,open_carving).focus_mode = Control.FOCUS_NONE
+		_button("Chisel",Settings.key_name(Settings.key("carve"))+"    Đục gỗ",1040,296,202,open_carving).focus_mode = Control.FOCUS_NONE
+		_button("Craft",Settings.key_name(Settings.key("craft"))+"    Chế tạo",1040,362,202,open_items).focus_mode = Control.FOCUS_NONE
+		if valley.map.terrain.atlas:
+			_button("Atlas",Settings.key_name(Settings.key("atlas"))+"    Bản đồ",1040,428,202,open_atlas).focus_mode = Control.FOCUS_NONE
 		_button("Pause","Esc    Tạm dừng",1040,32,202,GameManager.toggle_pause)
 		# Trả phím Space cho nhân vật ngay sau khi người chơi nhấn nút.
 		var reset := _button("ResetView","R    Góc chéo",1040,98,202,valley.camera.reset_pitch)
@@ -221,8 +261,8 @@ func _resume_to_bag() -> void:
 func _go_menu() -> void:
 	GameManager.switch_scene("scene.menu")
 
-func _go_preview() -> void:
-	GameManager.switch_scene("scene.preview")
+func _go_preview(legacy := false) -> void:
+	GameManager.switch_scene("scene.preview",legacy)
 
 func _open_settings(view := "root") -> void:
 	settings_panel.view = view

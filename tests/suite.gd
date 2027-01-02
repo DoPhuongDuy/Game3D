@@ -14,6 +14,15 @@ func check(ok: bool, title: String) -> void:
 
 func run() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Chạy riêng thế giới phẳng, không chuyển sang thung lũng hoặc các bài thử khác.
+	if "--flat-only" in OS.get_cmdline_user_args():
+		click_button("Start")
+		var page = get_parent().get_node("SceneHost").get_child(0)
+		await _continents(page)
+		_flat_storage(page.valley.map.terrain.atlas)
+		print("CONTINENT CHECKS=",checks," FAILURES=",failures)
+		get_tree().quit(1 if failures else 0)
+		return
 	EventBus.scene_changed.connect(func(id): scenes.append(id))
 	EventBus.state_changed.connect(func(_from, to): states.append(to))
 	EventBus.setting_changed.connect(func(key, _value): config_events.append(key))
@@ -93,8 +102,14 @@ func run() -> void:
 	key(KEY_ESCAPE)
 	click_button("Start")
 	check(GameManager.scene_id == "scene.preview", "start button")
+	await _continents(host.get_child(0))
+	click_button("Pause")
+	click_button("Menu")
+	click_button("Legacy")
+	check(host.get_child(0).valley.map.terrain.atlas==null,"bridge world still available")
 	await capture("preview")
 	await preload("res://tests/building_suite.gd").new().run(self,host.get_child(0).valley)
+	await preload("res://tests/items_suite.gd").new().run(self,host.get_child(0))
 	# Game không tặng đồ. Phát một bộ đồ thử nghiệm để kiểm tra chiến đấu và kho.
 	var kit = preload("res://scripts/player/equipment.gd").new({"chest":"steel","main":"sword","off":"shield"})
 	host.get_child(0).valley.tool.storage.bring(kit)
@@ -139,6 +154,117 @@ func run() -> void:
 	check(not get_parent().debug_ui.visible, "dismiss")
 	print("CHECKS=", checks, " FAILURES=", failures)
 	get_tree().quit(1 if failures else 0)
+
+## Đặt khối hai bên giới hạn một byte và kiểm tra rương ngoài vùng 1.024 cũ.
+## Thư mục riêng chỉ chứa các tệp vừa tạo cho thế giới phẳng thử nghiệm.
+func _flat_storage(atlas) -> void:
+	const World = preload("res://scripts/world/the_gioi_lon.gd")
+	const Store = preload("res://scripts/save/inventory_store.gd")
+	var path := "user://flat_test_%d" % Time.get_ticks_usec()
+	var world := World.new(3508,path,atlas)
+	check(world.width==10240 and world.valid(Vector3i(10239,31,10239)),"last cell")
+	check(not world.valid(Vector3i(10240,1,0)) and not world.valid(Vector3i(0,1,10240)),"bounds")
+	var cells := [Vector3i(4095,7,4095),Vector3i(4096,7,4095),Vector3i(4095,7,4096),Vector3i(10239,7,10239)]
+	for cell: Vector3i in cells:
+		var key := Vector2i(cell.x,cell.z)/16
+		world.load_column(key)
+		world.visible_columns[key] = true
+		check(world.edit(cell,World.ROCK),"save cell "+str(cell))
+	var store := Store.new(world)
+	var chest := Vector3i(world.spawn_xz.x,atlas.LAND,world.spawn_xz.y)
+	var objects := {1:{"kind":"chest","cell":chest,"turn":0,"on":false,"paid":false}}
+	check(store.furnish(objects,2,store.bag.slots),"far chest")
+	var restored := World.new(3508,path,atlas)
+	var loaded := Store.new(restored)
+	check(not loaded.locked and restored.plot.occupied.has(chest),"reload chest")
+	for cell: Vector3i in cells:
+		restored.load_column(Vector2i(cell.x,cell.z)/16)
+		check(restored.get_block(cell)==World.ROCK,"reload cell "+str(cell))
+	for file in DirAccess.get_files_at(path): DirAccess.remove_absolute(path.path_join(file))
+	DirAccess.remove_absolute(path)
+
+
+## Đối chiếu bản đồ, vật liệu và va chạm trên địa hình thực.
+func _continents(page) -> void:
+	const Atlas = preload("res://scripts/world/continents.gd")
+	var level = page.valley
+	var world = level.map
+	var atlas: Atlas = world.terrain.atlas
+	check(atlas!=null and level.lamps.is_empty(),"empty continent world")
+	if not atlas: return
+	for id in range(1,6):
+		var pos := Atlas.project(Atlas.ANCHORS[id])
+		check(atlas.region(pos.x,pos.y)==id and atlas.area[id]>1000,"region "+str(id))
+		world.load_column(pos/16)
+		check(world.surface(pos.x,pos.y)==atlas.sample(pos.x,pos.y).y,"land "+str(id))
+	for point in [Vector2i(181,116),Vector2i(199,152)]:
+		var island := Atlas.project(point)
+		check(atlas.region(island.x,island.y)==1,"northwest islands")
+	var gap := Atlas.project(Vector2i(306,296))
+	check(world.terrain.elevation(gap.x,gap.y)<Atlas.LAND,"channel between central regions")
+	check(atlas.is_desert(5500,5550) and atlas.sample(5000,4784).x==Atlas.Biomes.Kind.SAVANNA,"dry belt")
+	var spawn: Vector2i = world.spawn_xz
+	check(atlas.region(spawn.x,spawn.y)==3 and world.surface(spawn.x,spawn.y)==Atlas.LAND,"dry flat spawn")
+	for tick in 8: await get_tree().physics_frame
+	check(level.player.position.x>4096 and level.player.position.z>4096,"player beyond old bounds")
+	check(level.player.is_on_floor() and absf(level.player.position.y-Atlas.LAND)<0.1,"player stands on sand")
+	# Kiểm tra đặt rồi tháo một khối thật gần điểm xuất phát trên nền mới.
+	var build := Vector3i(spawn.x-2,Atlas.LAND,spawn.y)
+	var store = level.tool.storage
+	check(store.exchange(build,world.PLANK,store.bag.slots,0) and world.surface(build.x,build.z)==Atlas.LAND+1,"place on flat land")
+	check(store.exchange(build,world.AIR,store.bag.slots,-1,true) and world.surface(build.x,build.z)==Atlas.LAND,"restore flat land")
+	await capture("continents")
+	key(KEY_P)
+	check(page.item_page!=null and get_tree().paused,"open atlas")
+	await capture("atlas")
+	var hover := InputEventMouseMotion.new()
+	hover.position = page.item_page._point(spawn)
+	page.item_page._gui_input(hover)
+	check(page.item_page.cursor==spawn,"map coordinates match player")
+	# Đảo thứ tự sinh hai cột sát nhau, đối chiếu cả tầng trên và tầng dưới.
+	var left := Vector2i(7020,1660)/16
+	var right := left+Vector2i.RIGHT
+	var first: Array = world.terrain.generate(left,true)
+	var second: Array = world.terrain.generate(right,true)
+	var again_right: Array = world.terrain.generate(right,false)
+	var again_left: Array = world.terrain.generate(left,false)
+	for layer in first.size():
+		check(first[layer].cells==again_left[layer].cells and second[layer].cells==again_right[layer].cells,"stable columns without scenery")
+	# Kiểm tra đáy biển và phần ngập nước của các hồ trên lưới bản đồ.
+	for wet in [Atlas.Biomes.Kind.OASIS,Atlas.Biomes.Kind.SWAMP,Atlas.Biomes.Kind.MANGROVE]:
+		var flooded := false
+		for point: Vector2 in page.item_page.chart.sites[wet]:
+			if atlas.sample(int(point.x),int(point.y)).y<Atlas.LAND:
+				flooded = true
+				break
+		check(flooded,"water in "+str(wet))
+	check(atlas.sample(2000,960).y>atlas.sample(2020,780).y,"ocean depth")
+	# Mở từng nút rồi đọc cột voxel tại chính mốc bản đồ vừa chọn.
+	const Ground = preload("res://scripts/world/biome_ground.gd")
+	for id in range(1,21):
+		click_button("Biome"+str(id))
+		var cell: Vector2i = page.item_page.target
+		var data := atlas.sample(cell.x,cell.y)
+		check(data.x==id and page.item_page.selected==id,"biome marker "+str(id))
+		world.load_column(cell/16)
+		check(world.surface(cell.x,cell.y)==data.y,"height "+str(id))
+		check(world.get_block(Vector3i(cell.x,data.y-1,cell.y))==Ground.surface(id,data.y),"surface "+str(id))
+		if id==10: await capture("oasis")
+	click_button("RegionTab")
+	click_button("Region2")
+	check(page.item_page.selected==2,"find second continent")
+	key(KEY_P)
+	check(not get_tree().paused and not page.item_page,"close atlas")
+	if "--flat-only" in OS.get_cmdline_user_args():
+		# Đặt nhân vật trên các bề mặt đại diện để kiểm tra collider sau khi đổi chunk.
+		for pos: Vector2i in [Vector2i(5000,4784),Vector2i(7020,1660),Vector2i(2160,1200)]:
+			var data := atlas.sample(pos.x,pos.y)
+			level.player.position = Vector3(pos.x+0.5,data.y+0.02,pos.y+0.5)
+			level.view.focus(pos/16)
+			level.camera.track(level.view.center,level.player.position,1.0)
+			for tick in 10: await get_tree().physics_frame
+			check(level.player.is_on_floor(),"footing "+str(pos))
+			await capture("terrain_"+str(data.x))
 
 func key(code: int) -> void:
 	var e := InputEventKey.new()

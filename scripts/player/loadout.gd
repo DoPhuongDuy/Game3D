@@ -3,6 +3,7 @@ extends RefCounted
 ## thật: ô đang chọn trên thanh công cụ là tay chính, cùng tay trái và các ô
 ## đeo. Lớp này phản chiếu kho lên mô hình, chỉ số và hồ sơ, và làm các thao
 ## tác cầm, đeo, tháo, đổi tay. Player chỉ chuyển lời gọi sang đây.
+const ItemMesh = preload("res://scripts/rendering/item_mesh.gd")
 const Items = preload("res://scripts/inventory/items.gd")
 const Inventory = preload("res://scripts/inventory/backpack.gd")
 const Storage = preload("res://scripts/save/inventory_store.gd")
@@ -27,8 +28,11 @@ func sync() -> void:
 	var bag := store.bag
 	var avatar = player.avatar
 	var blocks := {"main":0,"off":0}
-	if Items.is_block(bag.held()): blocks.main = bag.held()
-	if Items.is_block(bag.at("off")): blocks.off = bag.at("off")
+	# Lấy đúng hình đục theo mã trong kho của thế giới hiện tại.
+	avatar.held_meshes.main = ItemMesh.held(store.furniture,bag.held())
+	avatar.held_meshes.off = ItemMesh.held(store.furniture,bag.at("off"))
+	if avatar.held_meshes.main or Items.is_block(bag.held()): blocks.main = bag.held()
+	if avatar.held_meshes.off or Items.is_block(bag.at("off")): blocks.off = bag.at("off")
 	var gear = avatar.profile.gear
 	var before: Dictionary = gear.worn.duplicate()
 	var changed: Array = gear.mirror(bag.worn(),bag.spare())

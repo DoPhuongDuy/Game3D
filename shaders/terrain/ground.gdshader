@@ -62,12 +62,18 @@ void fragment() {
 		float n = noise_at(pix+seed*16.0);
 		float cluster = noise_at(floor(pix/2.0)+seed*8.0);
 		vec3 c = base;
-		if (id==1 && face.y>0.5) {
+		if (id==16 && face.y>0.5) {
+			// Cọng cỏ khô thành cụm nhỏ xen lá ô liu, không thay đổi độ cao của sàn.
+			float straw = noise_at(floor((pix+vec2(floor(pix.y*0.25),0.0))/vec2(2.0,4.0))+seed*8.0);
+			c *= mix(vec3(0.57,0.79,0.63),vec3(1.16,1.04,0.97),straw);
+			c *= 0.86+0.18*cluster+0.12*n;
+			if (n>0.92) c *= vec3(1.25,1.13,0.92);
+		} else if (id==1 && face.y>0.5) {
 			c *= 0.86+0.21*cluster+0.08*n;
 			if (n>0.93) c *= vec3(1.24,1.14,0.9);
 			if (n<0.07) c *= vec3(0.65,0.8,0.72);
-		} else if (id==2 || id==1) {
-			c = earth(base,pix,seed,n,id==1 && !cap);
+		} else if (id==2 || id==1 || id==16) {
+			c = earth(base,pix,seed,n,(id==1 || id==16) && !cap);
 		} else if (id==3) {
 			float chisel = noise_at(floor(pix/vec2(4.0,2.0))+seed);
 			c *= 0.73+0.27*chisel+0.21*cluster+0.06*n;

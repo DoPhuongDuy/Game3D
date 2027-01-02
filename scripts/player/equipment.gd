@@ -1,6 +1,6 @@
 extends RefCounted
 ## Mỗi món chỉ nằm ở một nơi, trong ngăn dự trữ hoặc trên người.
-## Các lớp con tự khai báo ô đeo. Thứ tự đăng ký là thứ tự chọn ở Home.
+## Các lớp con khai báo ô đeo. ItemDatabase giữ mã lưu độc lập với thứ tự chọn ở Home.
 const Item = preload("res://scripts/items/gear_item.gd")
 const Weapon = preload("res://scripts/items/weapon.gd")
 const TYPES := [

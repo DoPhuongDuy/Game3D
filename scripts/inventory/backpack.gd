@@ -118,6 +118,27 @@ func move_stack(source: int, dest: int, single: bool) -> Array:
 	return result
 
 
+## Bảng Sáng tạo thả một chồng mới vào ô. Cùng loại thì cộng tới giới hạn,
+## khác loại thì thay món cũ. Ô đeo vẫn chỉ nhận đúng loại.
+func put(index: int, item: int, count: int) -> Array:
+	if index<0 or index>=SIZE or not Items.known(item) or count<1: return []
+	if not Items.fits(item,place_of(index)): return []
+	var here: Vector2i = slots[index]
+	var total := mini((here.y if here.x==item else 0)+count,Items.limit(item))
+	if here==Vector2i(item,total): return []
+	var result := slots.duplicate()
+	result[index] = Vector2i(item,total)
+	return result
+
+
+## Xóa hẳn một ô, như thả món vào bảng Sáng tạo để vứt.
+func clear(index: int) -> Array:
+	if index<0 or index>=SIZE or slots[index]==Vector2i.ZERO: return []
+	var result := slots.duplicate()
+	result[index] = Vector2i.ZERO
+	return result
+
+
 ## Đổi đồ giữa tay chính và tay phụ, như phím F của Minecraft.
 func swap_hands() -> Array:
 	var off := socket("off")

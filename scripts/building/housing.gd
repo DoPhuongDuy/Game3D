@@ -27,7 +27,7 @@ func _kind(p: Vector3i) -> String:
 
 ## Dùng cho tường bao. Cửa mở vẫn là ranh giới phòng, đồ rời không thay tường.
 func _solid(p: Vector3i) -> bool:
-	return world.get_block(p)!=World.AIR or _kind(p) in ["window","door"]
+	return world.get_block(p)!=World.AIR or _kind(p) in ["window","door","solid"]
 
 ## Kiểm tra khoảng trống hai ô theo chiều cao để refresh chọn hướng vào phòng.
 func _passage(p: Vector3i) -> bool:

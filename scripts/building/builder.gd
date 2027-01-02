@@ -7,15 +7,15 @@ const Furniture = preload("res://scripts/building/furniture.gd")
 const Models = preload("res://scripts/building/furniture_mesh.gd")
 const Modes = preload("res://scripts/modes/modes.gd")
 const World = preload("res://scripts/world/the_gioi_lon.gd")
+## Showcase mở kho theo ID sau khi tia kiểm tra tầm với thành công.
+signal chest_requested(uid: int)
 var tool
 var world: World
 var rules: Placement
 var housing: Housing
 var instances := {}
-var enabled := false
-var index := 0
-var kind: String:
-	get: return Catalog.LIST.keys()[index]
+const Items = preload("res://scripts/inventory/items.gd")
+var kind := ""
 var turn := 0
 var moving := 0
 var action := ""
@@ -32,11 +32,14 @@ var carved_mesh: ArrayMesh
 func equip_chisel() -> String:
 	if not Modes.current().edits_blocks(): return Modes.current().refusal()
 	var bag: Placement.Store.Bag = tool.storage.bag
-	if bag.held() not in [World.WOOD,World.PLANK]: return "Cầm gỗ hoặc ván ở tay chính rồi nhấn K"
+	if bag.held() not in [World.WOOD,World.PLANK]: return "Cầm gỗ hoặc ván ở tay chính để mở xưởng"
 	var id := Placement.Store.Items.code("chisel")
 	var off := Placement.Store.Bag.socket("off")
 	if bag.at("off")==id: return ""
 	var slot := bag.find(id)
+	# Đục đã rời túi vẫn thuộc thế giới. Không phát thêm khi mở xưởng.
+	if slot<0 and tool.storage.cargo.references().has(Vector2i(id,1)):
+		return "Đục đang trong kho khác hoặc dưới đất"
 	var items := bag.slots.duplicate()
 	# Khi cả hai chỗ đều có đồ, cất món cũ vào đúng chỗ lấy đục ra.
 	if slot<0: slot = bag.find(0)
@@ -45,12 +48,15 @@ func equip_chisel() -> String:
 	items[off] = Vector2i(id,1)
 	return "" if tool.storage.rearrange(items) else "Không lưu được kho"
 
-## Nhận bản sao từ bàn đục. Xem trước ngay, chỉ trừ phôi sau khi đặt thành công.
-func preview_carving(model: String, bits: PackedByteArray) -> void:
-	if not enabled: toggle_build()
-	select(Catalog.LIST.keys().find(model))
-	draft = {"carving":bits.duplicate(),"stock":tool.bag.held()}
-	carved_mesh = preload("res://scripts/building/carving.gd").mesh_for(bits)
+## Khi đổi ô, lấy lại hình từ chính kho thế giới để dùng làm bóng xem trước.
+func held_changed() -> void:
+	cancel()
+	var id: int = tool.bag.held()
+	kind = Items.Furniture.kind(id)
+	draft = {} if kind=="" else {"item":id}
+	carved_mesh = null
+	if id>=Items.Furniture.CUSTOM and tool.storage.furniture.designs.has(id):
+		carved_mesh = tool.storage.furniture.mesh(id)
 
 ## Nhận BlockTool và bộ nạp cột từ Valley. Nối thay đổi dữ liệu với mô hình và bộ dò nhà.
 func setup(block_tool, renderer) -> void:
@@ -68,7 +74,9 @@ func setup(block_tool, renderer) -> void:
 	world.changed.connect(_edited)
 	tool.storage.structures_changed.connect(sync)
 	renderer.window_changed.connect(sync)
-	tool.player.cancelled.connect(cancel)
+	tool.player.cancelled.connect(held_changed)
+	tool.storage.changed.connect(held_changed)
+	held_changed()
 	sync()
 
 ## Đánh dấu khi World thay voxel. Gộp nhiều lần sửa vào một lần dò nhà ở nhịp vật lý sau.
@@ -103,100 +111,64 @@ func cancel() -> void:
 	moving = 0
 	ghost.hide()
 
-## Bật hoặc tắt công cụ. HUD đọc enabled để hoán đổi thanh kho và bảng xây.
+## B chuyển thẳng sang góc nhìn thứ nhất, không thay ô đang cầm.
 func toggle_build() -> void:
-	if not enabled and not Modes.current().edits_blocks():
-		tool.feedback.emit(Modes.current().refusal())
-		return
-	tool.cancel()
-	cancel()
-	draft.clear()
-	carved_mesh = null
-	enabled = not enabled
-	tool.outline.hide()
+	Settings.change("perspective",1)
 
-## Chọn theo thứ tự Catalog, cuộn vòng ở hai đầu và hủy thao tác dời chưa xác nhận.
-func select(i: int) -> void:
-	cancel()
-	draft.clear()
-	carved_mesh = null
-	index = posmod(i,Catalog.LIST.size())
-
-## Nhận sự kiện từ BlockTool, trả true nếu đã nhận để tránh đồng thời đào hoặc đánh.
+## Nhận phím xây và xoay, trả chuột và phím chọn ô cho BlockTool.
 func handle(event: InputEvent) -> bool:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if Settings.is_key(event,"build"):
-			toggle_build()
-			return true
-		if not enabled: return false
-		if Settings.is_key(event,"rotate_piece"): turn = (turn+1)%4
-		elif Settings.is_key(event,"move_piece"):
-			action = "move"
-			pixel = get_viewport().get_mouse_position()
-		elif Settings.is_key(event,"build_page"): select(index+8)
-		elif event.keycode>=KEY_1 and event.keycode<=KEY_8: select(index/8*8+event.keycode-KEY_1)
-		else: return false
+	if not event is InputEventKey or not event.pressed or event.echo: return false
+	if Settings.is_key(event,"build"):
+		toggle_build()
 		return true
-	if not enabled or not event is InputEventMouseButton or event.ctrl_pressed: return false
-	if event.pressed and not tool.camera.dragging:
-		# Ghi yêu cầu trước, đợi tới _physics_process mới bắn tia vào thế giới.
-		match event.button_index:
-			MOUSE_BUTTON_WHEEL_UP: select(index-1)
-			MOUSE_BUTTON_WHEEL_DOWN: select(index+1)
-			MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT:
-				pixel = event.position
-				action = "place" if event.button_index==MOUSE_BUTTON_LEFT else "remove"
-	return true
+	if Settings.is_key(event,"move_piece"):
+		action = "move"
+		pixel = get_viewport().get_mouse_position()
+		return true
+	if kind!="" and Settings.is_key(event,"rotate_piece"):
+		turn = (turn+1)%4
+		return true
+	return false
 
 ## Trỏ vào chính đồ đang dời để xoay tại chỗ. Bóng và thao tác thật dùng chung ô neo.
 func _anchor(hit: Dictionary) -> Vector3i:
 	if moving and hit.get("uid")==moving: return world.plot.objects[moving].cell
 	return hit.cell+hit.normal
 
-## Nhận kết quả raycast, chuyển cho Placement. Các lỗi đi qua tool.feedback tới HUD.
-func _execute(hit: Dictionary) -> void:
-	var op := action
+## Dời món hiện có mà không trừ kho. M chọn vật, chuột phải xác nhận.
+func start_move(hit: Dictionary) -> void:
 	action = ""
-	if op=="remove" and moving:
-		cancel()
-		return
-	if hit.is_empty(): return
-	var msg := ""
 	var uid: int = hit.get("uid",0)
-	if op=="move":
-		# Chỉ chọn ID ở đây. Khối lượng vật liệu không đổi cho tới khi kết thúc dời.
-		if not uid:
-			msg = "Trỏ vào vật thể để di chuyển"
-		else:
-			var obj: Dictionary = world.plot.objects[uid]
-			msg = rules.access(obj.cell)
-			if msg=="":
-				select(Catalog.LIST.keys().find(obj.kind))
-				moving = uid
-				turn = obj.turn
-	elif op=="remove":
-		msg = rules.remove(world.plot.objects[uid].cell if uid else hit.cell)
-		if msg=="": tool.feedback.emit("Đã tháo dỡ")
-	elif op=="place":
-		msg = rules.put(kind,_anchor(hit),turn,moving,draft)
-		if msg=="":
-			moving = 0
-			if not draft.is_empty(): toggle_build()
-	if msg!="": tool.feedback.emit(msg)
+	if not uid: return
+	var obj: Dictionary = world.plot.objects[uid]
+	var msg := rules.access(obj.cell)
+	if msg!="":
+		tool.feedback.emit(msg)
+		return
+	moving = uid
+	kind = obj.kind
+	turn = obj.turn
+	draft = {}
+
+## Chuột phải đặt vật cầm hoặc hoàn tất lệnh dời. Kho đổi sẽ tự cập nhật bóng.
+func place(hit: Dictionary) -> bool:
+	if hit.is_empty() or kind=="": return false
+	var msg := rules.put(kind,_anchor(hit),turn,moving,draft)
+	if msg!="":
+		tool.feedback.emit(msg)
+		return false
+	tool.player.avatar.reach()
+	return true
 
 ## Xử lý lệnh đã chờ bằng tia vật lý. Cập nhật bóng 3D, status cho bảng và danh sách nhà.
 func _physics_process(_delta: float) -> void:
 	if dirty:
 		dirty = false
 		housing.refresh()
-	if enabled and not Modes.current().edits_blocks(): toggle_build()
-	if not enabled: return
-	if tool.camera.dragging:
-		action = ""
+	if action=="move": start_move(tool.pick(pixel))
+	if kind=="" or not Modes.current().edits_blocks() or tool.camera.dragging:
 		ghost.hide()
 		return
-	if action!="": _execute(tool.pick(pixel))
-	if not enabled: return
 	# Không chiếu bóng xuyên qua bảng chọn. Ở góc thứ nhất chỉ cần tâm ngắm.
 	if not tool.camera.first_person and get_viewport().gui_get_hovered_control()!=null:
 		ghost.hide()
@@ -204,7 +176,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var hit: Dictionary = tool.pick(get_viewport().get_mouse_position())
 	target_id = hit.get("uid",0)
-	ghost.visible = not hit.is_empty()
+	ghost.visible = not hit.is_empty() and (moving!=0 or not hit.has("uid"))
 	if hit.is_empty():
 		status = "Trỏ vào mặt khối"
 		return
@@ -227,6 +199,9 @@ func use(hit: Dictionary) -> void:
 	var barrier := get_world_3d().direct_space_state.intersect_ray(ray)
 	if origin.distance_to(end)>4.5 or (not barrier.is_empty() and barrier.collider!=instances.get(uid)):
 		tool.feedback.emit("Đến gần hơn hoặc chọn vật không bị che")
+		return
+	if world.plot.objects[uid].kind=="chest":
+		chest_requested.emit(uid)
 		return
 	var msg := rules.toggle(uid)
 	if msg!="": tool.feedback.emit(msg)

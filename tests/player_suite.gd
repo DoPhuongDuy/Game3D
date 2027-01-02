@@ -239,6 +239,48 @@ func _soft_rig() -> void:
 		var node := Node3D.new()
 		nodes.append(node)
 		rig.add(joint,[node])
+	# Đo góc thật sau lò xo cả khi cầm kiếm, cùng quãng đường ở ba tốc độ khung hình.
+	for fps: int in [30,60,120]:
+		var sprint := Gait.new()
+		var dt := 1.0/float(fps)
+		var reach := 0.0
+		var front := 0.0
+		var back := 0.0
+		var min_z := INF
+		var max_z := -INF
+		var back_range := Vector2(INF,-INF)
+		var head_range := Vector2(INF,-INF)
+		var delay := 0.0
+		for frame in fps*2:
+			sprint.update(0.0,Controls.RUN_SPEED,Motion.State.RUN,dt)
+			sprint.pose(rig,true)
+			rig.settle(dt)
+			if frame<fps: continue
+			# Ghép hai khớp như mô hình thật để đo góc đầu theo thế giới, sau lò xo.
+			var spine := nodes[0].rotation.x
+			var face := (nodes[0].basis*nodes[1].basis).get_euler().x
+			back_range = Vector2(minf(back_range.x,spine),maxf(back_range.y,spine))
+			head_range = Vector2(minf(head_range.x,face),maxf(head_range.y,face))
+			if absf(spine-0.49)<0.02: delay = maxf(delay,absf(face-0.316))
+			var thigh := nodes[6].rotation.x
+			var shin := thigh+nodes[7].rotation.x
+			var arm := nodes[2].rotation.x+nodes[0].rotation.x
+			reach = maxf(reach,absf(thigh-nodes[8].rotation.x))
+			front = maxf(front,-arm)
+			back = maxf(back,arm)
+			# Theo dõi tâm đế giày trụ khi đùi quét qua phương thẳng đứng.
+			if absf(thigh)<0.36 and nodes[7].rotation.x<0.2 and frame>fps*1.6:
+				var z: float = frame*dt*Controls.RUN_SPEED-9.0*(sin(thigh)+sin(shin))*Player.HEIGHT/Player.Model.MODEL_HEIGHT
+				min_z = minf(min_z,z)
+				max_z = maxf(max_z,z)
+		# Giữ dáng đổ trước suốt sải, kể cả khi cả hai chân rời đất.
+		check.call(back_range.x>deg_to_rad(22) and back_range.y<deg_to_rad(36),"forward trunk "+str(fps))
+		check.call(head_range.x>deg_to_rad(13) and head_range.y<deg_to_rad(24),"forward head "+str(fps))
+		check.call(back_range.y-back_range.x>0.08,"spine flex "+str(fps))
+		check.call(head_range.y-head_range.x>0.04 and head_range.y-head_range.x<0.12 and delay>0.014,"head follows stride "+str(fps))
+		check.call(absf(sprint.phase-22.1)<0.001 and reach>1.7,"long stride "+str(fps))
+		check.call(front>0.88 and back>1.18,"sword arm swing "+str(fps))
+		check.call(is_finite(min_z) and max_z-min_z<0.11,"support foot drift "+str(fps))
 	var gait := Gait.new()
 	var knee := 0.0
 	var lean := 0.0
@@ -348,6 +390,33 @@ func _modes_and_view(suite: Node, level: Node3D) -> void:
 	player._press_jump()
 	player._press_jump()
 	check.call(not player.flying,"double jump lands")
+	# Bảng Sáng tạo: tự có mọi khối và đồ đã đăng ký, lấy vô hạn, thả vào để vứt.
+	var gear_count := 0
+	for id: String in Items.Gear.ITEMS:
+		if id!="": gear_count+=1
+	var catalog := Items.catalog()
+	check.call(catalog.size()==Items.Blocks.ids().size()-1+gear_count+4+Items.DB.GOODS.size() and not catalog.has(World.AIR),"creative catalog has supplies and storage")
+	for kind in Items.Furniture.TYPES:
+		check.call(catalog.has(Items.Furniture.standard(kind))==(kind in ["lamp","forge","bed","chest"]),"creative filter "+kind)
+	var before: Array = tool.bag.slots.duplicate()
+	var panel = preload("res://scenes/ui/inventory_panel.gd").new()
+	panel.tool = tool
+	level.add_child(panel)
+	check.call(panel.shelf!=null and panel.shelf.items==catalog,"creative inventory opens the catalog")
+	tool.storage.rearrange(tool.bag.clear(tool.bag.selected) if tool.bag.held() else tool.bag.slots.duplicate())
+	check.call(panel.grab(3) and tool.bag.slots[tool.bag.selected]==Vector2i(3,64),"catalog gives a full stack")
+	var sword := Items.code("sword")
+	check.call(panel.grab(sword,8) and tool.bag.slots[8]==Vector2i(sword,1),"catalog gives gear to a chosen slot")
+	tool.storage.rearrange(tool.bag.clear(8))
+	check.call(tool.bag.slots[8]==Vector2i.ZERO,"dropping into catalog deletes")
+	panel.queue_free()
+	tool.storage.rearrange(before)
+	Settings.change("game_mode",Modes.SURVIVAL)
+	var plain = preload("res://scenes/ui/inventory_panel.gd").new()
+	plain.tool = tool
+	level.add_child(plain)
+	check.call(plain.shelf==null,"survival inventory has no catalog")
+	plain.queue_free()
 	# Phiêu lưu: không đặt, không phá, nhưng vẫn dùng được đèn.
 	Settings.change("game_mode",Modes.ADVENTURE)
 	tool.slot = 1

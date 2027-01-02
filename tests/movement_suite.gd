@@ -73,7 +73,7 @@ func run(suite: Node, level: Node3D) -> void:
 		var record := {"cell":Vector3i(527,25,lane),"kind":"stairs","turn":1,"on":false}
 		if lane==519:
 			var carved := preload("res://scripts/building/carving.gd").new()
-			carved.preset(5)
+			carved.preset("stairs",5)
 			record.carving = carved.bits
 		stair.setup(1,record)
 		level.add_child(stair)

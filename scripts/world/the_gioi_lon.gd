@@ -17,20 +17,25 @@ var plot := preload("res://scripts/building/plot.gd").new()
 
 
 ## Đường dẫn rỗng là thế giới tạm của menu và bài kiểm tra.
-func _init(world_seed: int, path := ""):
+func _init(world_seed: int, path := "", atlas: Terrain.Atlas = null):
 	terrain = Terrain.new(world_seed)
+	terrain.atlas = atlas
+	if atlas:
+		width = atlas.SIZE
+		# Điểm xuất phát trên dải cát gần eo biển giữa lục địa 3 và 4.
+		spawn_xz = Terrain.Atlas.project(Vector2i(309,290))
 	store = Store.new(path,world_seed)
 
 
 ## Kiểm tra trước khi chia chỉ số để ô âm không vô tình trỏ vào chunk đầu tiên.
 func valid(p: Vector3i) -> bool:
-	return p.x >= 0 and p.z >= 0 and p.y >= 0 and p.x < WIDTH and p.z < WIDTH and p.y < HEIGHT
+	return p.x >= 0 and p.z >= 0 and p.y >= 0 and p.x < width and p.z < width and p.y < HEIGHT
 
 
 ## Sinh nền, chụp bản gốc, rồi mới áp thay đổi lưu trên đĩa. Nếu tệp lỗi,
 ## vẫn cho xem địa hình gốc nhưng khóa sửa chunk đó để bảo toàn tệp.
 func load_column(column: Vector2i) -> void:
-	if not Rect2i(0,0,WIDTH/CHUNK,WIDTH/CHUNK).has_point(column): return
+	if not Rect2i(0,0,width/CHUNK,width/CHUNK).has_point(column): return
 	if loaded.has(Vector3i(column.x,0,column.y)): return
 	for chunk: Chunk in terrain.generate(column,true):
 		chunk.original = chunk.cells.duplicate()

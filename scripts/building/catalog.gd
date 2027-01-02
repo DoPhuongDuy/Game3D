@@ -22,18 +22,26 @@ const LIST := {
 	"lamp": ["Đèn lồng", Land.WOOD, 1, 0],
 	"forge": ["Lò rèn", Land.ROCK, 3, 0],
 	"shelf": ["Kệ sách", Land.WOOD, 2, 0],
+	# Chỉ xưởng đục tạo mẫu này. Hai trang xây vẫn dùng 16 thẻ đầu.
+	"solid": ["Khối đặc", Land.WOOD, 1, 0],
+	"chest": ["Rương gỗ", Land.PLANK, 4, 0],
 }
+## Các kiểu va chạm hợp lệ cho cả phôi gỗ và mẫu trang trí.
+const CARVABLE := ["solid","stairs","chair","table","shelf","door","window","fence"]
+## Mã cũ vẫn hợp lệ khi đọc thế giới, nhưng ba món này chỉ lấy sẵn trong kho.
+const READY_MADE := ["bed","lamp","forge"]
 const DIRECTIONS := [Vector3i.BACK,Vector3i.RIGHT,Vector3i.FORWARD,Vector3i.LEFT]
 
 ## Từ ô neo và góc 0–3, trả mọi ô bị chiếm cho Placement.check và Plot.install.
 static func footprint(kind: String, anchor: Vector3i, turn: int) -> Array[Vector3i]:
 	var result: Array[Vector3i] = [anchor]
 	if kind == "bed": result.append(anchor + DIRECTIONS[turn])
-	if kind in ["door","shelf","forge","lamp","chair","fence"]: result.append(anchor + Vector3i.UP)
+	# Ghế, kệ và lò chỉ giữ ô neo khi đặt mới hoặc nạp lại nhà cũ.
+	if kind in ["door","lamp","fence"]: result.append(anchor + Vector3i.UP)
 	return result
 
 ## Kiểm tra ID, hướng, kiểu dữ liệu, biên và trùng ô trước khi InventoryStore ghi hoặc đọc.
-static func valid(records: Variant, serial: int) -> bool:
+static func valid(records: Variant, serial: int, width := Land.WIDTH) -> bool:
 	if not records is Dictionary or serial < 1: return false
 	var used := {}
 	for uid in records:
@@ -43,10 +51,13 @@ static func valid(records: Variant, serial: int) -> bool:
 		if not r.get("cell") is Vector3i or not r.get("turn") is int or r.turn not in range(4): return false
 		if not r.get("on") is bool or not r.get("paid") is bool: return false
 		# Bản lưu cũ không có carving. Vật đục phải giữ đúng vật liệu để hoàn kho.
+		if not r.get("inventory_item",false) is bool: return false
+		if r.kind=="solid" and not r.has("carving"): return false
 		if r.has("carving"):
-			if r.kind not in ["stairs","chair"] or r.get("stock") not in [Land.WOOD,Land.PLANK]: return false
+			if not r.get("decorated",false) is bool: return false
+			if (r.kind not in CARVABLE and r.kind not in READY_MADE) or r.get("stock") not in [Land.WOOD,Land.PLANK]: return false
 			if not preload("res://scripts/building/carving.gd").valid(r.carving): return false
 		for p in footprint(r.kind,r.cell,r.turn):
-			if p.y < 1 or p.y >= Land.HEIGHT or p.x < 0 or p.z < 0 or p.x >= Land.WIDTH or p.z >= Land.WIDTH or used.has(p): return false
+			if p.y < 1 or p.y >= Land.HEIGHT or p.x < 0 or p.z < 0 or p.x >= width or p.z >= width or used.has(p): return false
 			used[p] = uid
 	return true

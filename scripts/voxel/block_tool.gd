@@ -24,6 +24,7 @@ var pending := {}
 const Interaction = preload("res://scripts/player/player_interaction.gd")
 ## Tay không cần vài cú đấm mới vỡ một khối, cuốc chỉ cần một nhát.
 const HAND_HITS := 3
+const Actions = preload("res://scripts/inventory/item_actions.gd")
 ## Dấu nứt mất dần nếu ngừng đấm quá lâu, giống cách Minecraft hồi khối.
 const CRACK_FADE := 1.6
 ## Giữ chuột phải thì đặt hoặc dùng lặp lại sau mỗi khoảng này.
@@ -155,7 +156,12 @@ func _reachable(cell: Vector3i) -> bool:
 ## Phải đặt từ ô đang chọn. Trái chỉ khởi động nhát cuốc hoặc cú đấm, chưa
 ## thay đổi thế giới. Vũ khí chỉ chém theo hướng khối, không phá địa hình.
 func apply_hit(hit: Dictionary, place: bool) -> bool:
-	if hit.has("uid"): return false
+	if hit.has("uid"):
+		if place or not builder or builder.moving: return false
+		held[MOUSE_BUTTON_LEFT] = false
+		var error: String = builder.rules.remove(map.plot.objects[hit.uid].cell)
+		if error!="": feedback.emit(error)
+		return error==""
 	if not place and Player.Gear.weapon(player.hand()):
 		player.attack(_direction(hit.cell) if not hit.is_empty() else player.avatar.rotation.y)
 		return false
@@ -202,6 +208,11 @@ func apply_hit(hit: Dictionary, place: bool) -> bool:
 		return true
 	var id := map.get_block(cell)
 	if id==World.AIR: return false
+	# Ván, vôi và ngói do người chơi đặt vẫn tháo được sau khi bỏ bảng xây.
+	if builder and map.plot.receipts.has(cell) and not map.can_break(cell):
+		var msg: String = builder.rules.remove(cell)
+		if msg!="": feedback.emit(msg)
+		return msg==""
 	if not map.can_break(cell):
 		feedback.emit("%s  ·  Không được phép đập" % Blocks.find(id).title)
 		return false
@@ -237,17 +248,18 @@ func _contact(hand: String) -> void:
 	var cell: Vector3i = pending.cell
 	var id: int = pending.id
 	pending.clear()
-	if not (hand in ["pick",""]) or player.hand()!=hand or map.get_block(cell)!=id: return
+	var required := Actions.hits(hand,HAND_HITS)
+	if required==0 or player.hand()!=hand or map.get_block(cell)!=id: return
 	if not map.can_break(cell): return
 	if not _reachable(cell):
 		feedback.emit("Mục tiêu ngoài tầm với")
 		return
 	# Tay không cộng dồn vết nứt trên cùng một khối, chỉ cú cuối mới lấy được.
-	if hand=="":
+	if required>1:
 		var hits: int = damage.hits+1 if damage.get("cell")==cell else 1
-		if hits<HAND_HITS:
+		if hits<required:
 			damage = {"cell":cell,"hits":hits,"time":0.0}
-			feedback.emit("%s  ·  nứt %d/%d" % [Blocks.find(id).title,hits,HAND_HITS])
+			feedback.emit("%s  ·  nứt %d/%d" % [Blocks.find(id).title,hits,required])
 			_chips(cell,Blocks.find(id).tint,4)
 			return
 	damage.clear()
@@ -294,6 +306,9 @@ func use_or_place(pixel: Vector2) -> bool:
 	use_wait = USE_REPEAT
 	if not Modes.current().uses_objects(): return false
 	var hit := pick(pixel)
+	if builder and builder.kind!="" and (builder.moving or not hit.has("uid")):
+		held[MOUSE_BUTTON_RIGHT] = false
+		return builder.place(hit)
 	if hit.has("uid") and builder:
 		# Không lặp chuột phải trên công tắc, tránh đóng mở liên tục.
 		held[MOUSE_BUTTON_RIGHT] = false
@@ -308,6 +323,10 @@ func use_or_place(pixel: Vector2) -> bool:
 		player.avatar.reach()
 		return true
 	# Cầm giáp hay trang sức thì chuột phải để mặc vào, kể cả khi trỏ vào khoảng trống.
+	if Items.DB.GOODS.get(bag.held(),{}).get("type")=="food":
+		held[MOUSE_BUTTON_RIGHT] = false
+		feedback.emit(Actions.eat(storage,player.stats))
+		return true
 	var place := Items.socket(bag.held())
 	if place!="" and place!="main" and place!="off":
 		if storage.rearrange(bag.wear(bag.selected)):
@@ -347,10 +366,6 @@ func _repeat_held() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Builder tự xử lý nhắm và xem trước bằng bóng 3D khi đã bật.
-	if builder and builder.enabled:
-		outline.hide()
-		return
 	use_wait = maxf(0.0,use_wait-delta)
 	left_wait = maxf(0.0,left_wait-delta)
 	if not damage.is_empty():
@@ -376,5 +391,5 @@ func _physics_process(delta: float) -> void:
 		outline.position = Vector3(pending.cell)-Vector3.ONE*0.007
 		return
 	var hit := pick(get_viewport().get_mouse_position())
-	outline.visible = not hit.is_empty()
+	outline.visible = not hit.is_empty() and (not builder or not builder.ghost.visible)
 	if outline.visible: outline.position = Vector3(hit.cell)-Vector3.ONE*0.007

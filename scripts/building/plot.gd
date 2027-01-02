@@ -22,13 +22,13 @@ func install(records: Dictionary, next: int) -> void:
 			if p.y == r.cell.y: supports[p+Vector3i.DOWN] = uid
 
 ## Đọc phần building của inventory.cfg. Trả false để kho khóa ghi nếu cấu trúc sai.
-func read(cfg: ConfigFile) -> bool:
+func read(cfg: ConfigFile, width := Catalog.Land.WIDTH) -> bool:
 	if not cfg.has_section("building"): return true
 	if cfg.get_value("building","version",0) != 1: return false
 	var records = cfg.get_value("building","objects",null)
 	var next = cfg.get_value("building","serial",null)
 	var paid = cfg.get_value("building","receipts",null)
-	if not next is int or not Catalog.valid(records,next) or not paid is Dictionary: return false
+	if not next is int or not Catalog.valid(records,next,width) or not paid is Dictionary: return false
 	for p in paid:
 		if not p is Vector3i or not paid[p] is int or not Catalog.Land.Blocks.known(paid[p]): return false
 	install(records,next)

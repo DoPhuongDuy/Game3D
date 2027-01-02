@@ -22,11 +22,13 @@ var landing: LandingShadow
 var tool: Tool
 const Builder = preload("res://scripts/building/builder.gd")
 var builder: Builder
+var ground: Node3D
 var practice: Node3D
 var sun := DirectionalLight3D.new()
 var water := MeshInstance3D.new()
 var waves := ShaderMaterial.new()
 var is_menu := false
+var legacy := false
 var env: Environment
 
 
@@ -35,8 +37,13 @@ var env: Environment
 func _ready() -> void:
 	var fields: Dictionary = Registry.get_record("location.pine").fields
 	var folder := "user://worlds/pine_v%d_%d" % [int(fields.terrain_version),int(fields.seed)]
+	# Tách địa hình mới khỏi thung lũng và nền phẳng cũ. Mỗi thế giới có kho riêng.
+	var atlas: World.Terrain.Atlas
+	if not is_menu and not legacy:
+		atlas = World.Terrain.Atlas.new(int(fields.seed))
+		folder = "user://worlds/continents_v3_%d" % int(fields.seed)
 	if is_menu or "--test" in OS.get_cmdline_user_args(): folder = ""
-	map = World.new(int(fields.seed),folder)
+	map = World.new(int(fields.seed),folder,atlas)
 	map.ignore_locks = Modes.current().ignores_locks()
 	map.storage_issue.connect(_report)
 	_lighting()
@@ -55,6 +62,7 @@ func _ready() -> void:
 	add_child(camera)
 	if not is_menu:
 		player = Player.new()
+		player.world_width = map.width
 		var start := map.spawn_xz
 		player.position = Vector3(start.x+0.5,map.surface(start.x,start.y)+0.02,start.y+0.5)
 		add_child(player)
@@ -70,6 +78,10 @@ func _ready() -> void:
 		add_child(builder)
 		builder.setup(tool,view)
 		tool.builder = builder
+		# Ghép bộ hiển thị đồ rơi với cùng kho đã nạp cho Builder.
+		ground = preload("res://scripts/inventory/ground_items.gd").new()
+		add_child(ground)
+		ground.setup(tool)
 		practice=preload("res://scripts/combat/practice.gd").new()
 		add_child(practice)
 		_setup_interactions()
@@ -84,6 +96,7 @@ func _setup_interactions() -> void:
 	add_child(interaction)
 	interaction.setup(player,camera)
 	tool.interaction = interaction
+	if map.terrain.atlas: return
 	var center := World.Terrain.CENTER
 	for offset in [-5,4]:
 		var cell := Vector3i(center+offset,8,center-1)
@@ -136,7 +149,7 @@ func _setting_changed(key: String,value: Variant) -> void:
 
 ## Nước chỉ phủ phần bản đồ hợp lệ. Không tạo collider vì có thể bơi qua.
 func _window_changed() -> void:
-	var end := World.WIDTH/World.CHUNK
+	var end := map.width/World.CHUNK
 	var reach := Vector2i.ONE * view.radius
 	var lo := (view.center-reach).max(Vector2i.ZERO)*World.CHUNK
 	var hi := (view.center+reach+Vector2i.ONE).min(Vector2i.ONE*end)*World.CHUNK
@@ -165,7 +178,7 @@ func _report(text: String) -> void:
 	notice.emit(text)
 
 
-## Nạp lại cầu trước khi tìm mặt trên vì người chơi có thể đã đi rất xa.
+## Nạp lại vùng xuất phát trước khi tìm mặt trên vì người chơi có thể đã đi rất xa.
 func respawn_point() -> Vector3:
 	var start := map.spawn_xz
 	view.focus(start / World.CHUNK)

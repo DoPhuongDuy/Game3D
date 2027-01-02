@@ -1,6 +1,6 @@
 extends RefCounted
 ## Chuyển từ Xưởng đá của Đảo Mây. Đọc từng bit của khối, gộp các mặt nhỏ trước khi tạo hình vẽ.
-static func build_mesh(bits: PackedByteArray, N: int, tint: Color) -> ArrayMesh:
+static func build_mesh(bits: PackedByteArray, N: int, tint: Color, pose: Transform3D, colors: PackedColorArray) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var mask := PackedInt32Array()
@@ -20,7 +20,12 @@ static func build_mesh(bits: PackedByteArray, N: int, tint: Color) -> ArrayMesh:
 					var prev: int = k - step[axis]
 					var a := plane > 0 and (bits[prev >> 3] & (1 << (prev & 7))) != 0
 					var b := plane < N and (bits[k >> 3] & (1 << (k & 7))) != 0
-					mask[j*N+i] = int(a) - int(b)
+					# Mã có dấu giữ cả hướng mặt lẫn màu để không gộp hai dải khác màu.
+					var color := tint
+					if a!=b and not colors.is_empty():
+						var sampled := colors[prev if a else k]
+						if sampled.a>0: color = sampled
+					mask[j*N+i] = (int(a)-int(b))*(color.to_rgba32()>>8 | 0x1000000)
 			for j in N:
 				for i in N:
 					var sign_face := mask[j*N+i]
@@ -53,11 +58,12 @@ static func build_mesh(bits: PackedByteArray, N: int, tint: Color) -> ArrayMesh:
 					du[u] = w
 					dv[v] = h
 					# Đổi chiều tam giác theo pháp tuyến, chia cho N để khối chiếm đúng một ô.
-					st.set_normal(normal * sign_face)
+					st.set_color(Color.hex(((absi(sign_face)&0xffffff)<<8)|255).srgb_to_linear())
+					st.set_normal((pose.basis * normal).normalized() * signi(sign_face))
 					for pt in ([p,p+dv,p+du+dv,p,p+du+dv,p+du] if sign_face > 0 else [p,p+du,p+du+dv,p,p+du+dv,p+dv]):
-						st.add_vertex(pt / float(N) - Vector3(0.5,0,0.5))
+						st.add_vertex(pose * (pt / float(N) - Vector3(0.5,0,0.5)))
 	# Gốc ở giữa đáy để bóng và vật thể cùng nằm trên sàn.
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = tint
+	mat.vertex_color_use_as_albedo = true
 	st.set_material(mat)
 	return st.commit()

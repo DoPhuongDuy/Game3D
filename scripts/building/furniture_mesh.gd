@@ -10,6 +10,17 @@ const TEAL := "1d7c78"
 const TILE := "aa4330"
 static var meshes := {}
 static var material: StandardMaterial3D
+var samples := PackedColorArray()
+var extent := Vector3.ONE
+
+## Dùng lại chính các hộp của mẫu xây để lấy màu và phần đặc cho bàn đục.
+func sample(kind: String, dimensions: Vector3, on: bool) -> PackedColorArray:
+	extent = dimensions
+	samples.resize(4096)
+	samples.fill(Color.TRANSPARENT)
+	_draw(kind,on)
+	return samples
+
 var vertices := PackedVector3Array()
 var normals := PackedVector3Array()
 var colors := PackedColorArray()
@@ -27,6 +38,14 @@ static func get_mesh(kind: String, on := false) -> ArrayMesh:
 
 ## Đổi tọa độ hộp từ đơn vị 1/16 sang đơn vị game, nối đỉnh, màu và chỉ số vào bộ đệm.
 func box(x:float,y:float,z:float,w:float,h:float,d:float,hex:String) -> void:
+	# Nhánh lấy mẫu quy đổi cả giường dài và cửa cao về cùng lưới 16³.
+	if not samples.is_empty():
+		var lo := Vector3i((Vector3(x,y,z)/extent).floor().clamp(Vector3.ZERO,Vector3.ONE*15))
+		var hi := Vector3i(((Vector3(x,y,z)+Vector3(w,h,d))/extent).ceil().clamp(Vector3.ONE,Vector3.ONE*16))
+		for k in range(lo.z,hi.z):
+			for j in range(lo.y,hi.y):
+				for i in range(lo.x,hi.x): samples[i+16*j+256*k] = Color(hex)
+		return
 	var start := vertices.size()
 	var center := Vector3(x+w/2-8,y+h/2,z+d/2-8)/16.0
 	var dims := Vector3(w,h,d)/16.0
@@ -58,6 +77,25 @@ func finish() -> ArrayMesh:
 ## Tạo từng phần của mẫu theo trục +Z. Trạng thái on điều khiển cánh cửa, lửa và đèn.
 func _draw(kind: String,on: bool) -> void:
 	match kind:
+		"chest":
+			# Thùng ván, nắp và khóa đồng cùng dùng cho mẫu cầm và rương trong thế giới.
+			box(1,0,1,14,9,14,OAK)
+			for y in [1,4,7]: box(1,y,1,14,1.7,14.2,HONEY)
+			box(0.5,9,1,15,1,14,IRON)
+			box(0.5,10,1,15,3,14,HONEY)
+			for x in [2,12]:
+				box(x,0,0.8,2,13.2,14.6,DARK)
+				for y in [1,11]: box(x+0.5,y,15.4,1,1,0.3,GOLD)
+			box(6,7,15,4,4,1,GOLD)
+			box(7.5,8,15.9,1,2,0.1,IRON)
+		"solid":
+			# Phôi gỗ đóng nẹp. Bốn thanh góc và hai đai ôm trọn khối.
+			box(0,0,0,16,16,16,HONEY)
+			for y in [1,13]: box(0,y,0,16,2,16,OAK)
+			for x in [0,14]:
+				for z in [0,14]:
+					box(x,0,z,2,16,2,DARK)
+					for y in [1,13]: box(x,y,z,2,2,2,GOLD)
 		"door":
 			# Khung cố định. Cánh mở nằm dọc cạnh trái, trùng hộp va chạm của Furniture.
 			for x in [0,15]: box(x,0,0,1,32,4,DARK)
@@ -117,9 +155,10 @@ func _draw(kind: String,on: bool) -> void:
 				var w := 3 if chair else 4
 				box(8-w*2,h,8-w*2+w*i,w*4,2,w,HONEY if i%2 else "ae6839")
 			if chair:
-				for x in [3,11]: box(x,9,3,2,10,2,DARK)
-				box(3,15,3,10,4,2,OAK)
-				box(3,18,3,10,1,2.2,HONEY)
+				# Giữ mặt ngồi ngang bàn cũ, hạ đỉnh tựa lưng về mức 16.
+				for x in [3,11]: box(x,9,3,2,4,2,DARK)
+				box(3,13,3,10,2,2,OAK)
+				box(3,15,3,10,1,2.2,HONEY)
 				box(3,9,5,10,1,8,TILE)
 			else:
 				box(5,14,0,6,0.2,16,"963e31")
@@ -137,29 +176,29 @@ func _draw(kind: String,on: bool) -> void:
 				for z in [4,11]: box(x,16,z,1,7,1,DARK)
 		"forge":
 			# Xây thân lò từ đá. Chỉ gắn các dải lửa khi trạng thái được bật.
-			box(0,0,0,16,4,16,"514a51")
-			for i in 4:
+			box(0,0,0,16,3,16,"514a51")
+			for i in 3:
 				var c := "716671" if i%2 else "938389"
-				for x in [0,12]: box(x,4+i*3,0,4,2.92,15,c)
-				box(4,4+i*3,0,8,3,4,c)
-			box(4,4,4,8,1,11,IRON)
+				for x in [0,12]: box(x,3+i*3,0,4,2.92,15,c)
+				box(4,3+i*3,0,8,3,4,c)
+			box(4,3,4,8,1,11,IRON)
 			if on:
 				for x in 4:
-					box(4+2*x,5,9,2,3+x%3*2,4,"ed5324")
-					box(4+2*x,5,12,2,2+x%2*2,2,"ffcc44")
-			box(0,16,0,16,3,16,IRON)
-			box(1,19,1,14,2,13,"9e7770")
-			for i in 3: box(4,21+3*i,2,8,2.9,8,"855148" if i%2 else "ab6246")
-			box(3,30,1,10,2,10,IRON)
+					box(4+2*x,4,9,2,3+x%3*2,4,"ed5324")
+					box(4+2*x,4,12,2,2+x%2*2,2,"ffcc44")
+			# Mặt lò phẳng tới đỉnh ô, viền sắt quanh tấm đá.
+			box(0,12,0,16,3,16,IRON)
+			box(1,15,1,14,1,14,"9e7770")
 		"shelf":
 			# Màu gáy sách phụ thuộc vị trí nên mở lại thế giới vẫn giống nhau.
-			box(1,1,2,14,28,1,DARK)
-			for x in [0,14]: box(x,0,2,2,30,11,OAK)
-			for i in 4:
-				box(0,1+i*9,2,16,2,12,HONEY)
-				if i==3: break
+			# Hai ngăn sách giữa ba tấm ván trong chiều cao 16 đơn vị.
+			box(2,2,2,12,12,1,DARK)
+			for x in [0,14]:
+				for y in [2,9]: box(x,y,2,2,5,11,OAK)
+			for y in [0,7,14]: box(0,y,1,16,2,13,HONEY)
+			for i in 2:
 				for j in 6:
 					var col: String = [TEAL,TILE,"473549","719553",GOLD,"4c6a8d"][(j+i*2)%6]
-					box(2+j*2,3+i*9,4,1.9,4+(i+j)%3,8,col)
-					box(2+j*2,4+i*9,12,1.9,0.5,0.2,LINEN)
+					box(2+j*2,2+i*7,4,1.9,3.5+0.6*((i+j)%3),8,col)
+					box(2+j*2,3+i*7,12,1.9,0.5,0.2,LINEN)
 		_: box(0,0,0,16,16,16,"ffffff")

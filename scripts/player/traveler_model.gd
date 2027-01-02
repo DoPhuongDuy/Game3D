@@ -43,6 +43,7 @@ var idle_time := 0.0
 var upper := Node3D.new()
 var profile: Look
 var trail := preload("res://scripts/player/actions/blade_trail.gd").new()
+var held_meshes := {"main":null,"off":null}
 var hand_item: MeshInstance3D
 ## Khớp cổ tay giữ đồ ở tay chính. hand_item là mesh con, xoay quanh cán.
 var grip: Node3D
@@ -71,7 +72,13 @@ func _build_body() -> void:
 		hat.name = "Headgear"
 		neck.append(hat)
 	key = str([look.style,look.cloth,gear.chest,gear.neck])
-	Part.attach(upper,"coat"+key,Outfit.torso.bind(profile)).name = "Torso"
+	# Chia áo ngay trên đai. Ngực mang vai và đầu, đai xoay tương đối theo hông.
+	var coat := Part.attach_limb(upper,"coat"+key,Outfit.torso.bind(profile),23)
+	coat[0].name = "Torso"
+	coat[1].name = "Waist"
+	coat[2].name = "Belt"
+	# Lõi vải nằm bên trong áo, che khe hở khi ngực gập ra khỏi mặt đai.
+	Part.attach(coat[1],"lining",_lining)
 	for side in [-1,1]:
 		var hip := Node3D.new()
 		hip.position = Vector3(side*3.5,18,0)
@@ -86,6 +93,7 @@ func _build_body() -> void:
 		forearms.append(Part.attach_limb(shoulder,"arm"+key,Outfit.arm.bind(profile,side),ELBOW)[1])
 	rig = Rig.new()
 	rig.add("torso",[upper])
+	rig.add("waist",[coat[1]])
 	rig.add("head",neck)
 	rig.add("arm_r",[arms[0]])
 	rig.add("arm_l",[arms[1]])
@@ -97,6 +105,11 @@ func _build_body() -> void:
 	rig.add("shin_l",[shins[1]])
 	_mount_tools()
 	_mount_offhand()
+
+
+## Vẽ phần áo trong ở gốc eo để hai nửa áo luôn nối nhau khi vặn người.
+static func _lining(part: RefCounted) -> void:
+	part.b(-5,-2,-4,10,5,8,Color("4c3933"))
 
 
 ## Tay phải của nhân vật nằm phía trái khi nhìn chính diện. Đồ cầm gắn vào
@@ -128,6 +141,18 @@ func _mount_offhand() -> void:
 
 
 func _mount_hand(forearm: Node3D, id: String, block: int, side: int) -> Node3D:
+	# Thu nhỏ thành phẩm về lòng bàn tay, giữ cùng điểm gắn như vũ khí.
+	var furniture: ArrayMesh = held_meshes.main if side<0 else held_meshes.off
+	if furniture:
+		var grip_node := Node3D.new()
+		grip_node.position = Vector3(side,-11-ELBOW,1)
+		forearm.add_child(grip_node)
+		var view := MeshInstance3D.new()
+		view.mesh = furniture
+		view.scale = Vector3.ONE*6.0
+		view.position = Vector3(0,-3,1)-furniture.get_aabb().get_center()*6.0
+		grip_node.add_child(view)
+		return grip_node
 	var draw: Callable
 	var key := id
 	if id!="":
@@ -244,15 +269,14 @@ func animate(speed: float, delta: float, state: Motion.State) -> void:
 	idle_time = gait.time
 	gesture = maxf(0.0,gesture-delta)
 	var touched := action.advance(delta)
+	# Trả đai về tư thế trung tính khi chuyển sang chạy hoặc hủy đòn.
+	rig.aim("waist",Vector3.ZERO)
 	if swing_time>0:
-		rig.omega = 64.0
+		# Tăng độ bám của khớp khi phát lực để lưỡi bắt kịp nhịp xét trúng.
+		rig.omega = action.joint_speed()
 		recover = RECOVER_TIME
 		action.pose(self)
-		var blade := Gear.weapon(action.kind)
-		var slash := blade and blade.trail_length>0 and absf(action.progress-action.contact+0.01)<0.15
-		trail.trace(hand_item if slash else null,delta,action.index==2,blade.trail_length if blade else 0.0)
 	else:
-		trail.trace(null,delta,false)
 		recover = maxf(0.0,recover-delta)
 		rig.omega = lerpf(30.0,12.0,recover/RECOVER_TIME)
 		# Trở về tư thế cầm: lưỡi dựng lên phía trước, xoay cán mượt về góc đứng.
@@ -269,4 +293,11 @@ func animate(speed: float, delta: float, state: Motion.State) -> void:
 			rig.nudge("fore_r",Vector3(0.15*amount,0,0))
 			rig.nudge("torso",Vector3(0.06*amount,-0.12*amount,0))
 	rig.settle(delta)
+	# Đọc lưỡi sau khi vai và khuỷu đã xoay xong. Vệt và điểm chạm dùng cùng tư thế.
+	var blade := Gear.weapon(action.kind) if swing_time>0 else null
+	# Giữ vệt ngang đến khi cổ tay mở hết. Ngừng lấy mẫu trước khi kéo kiếm về.
+	var wide := action.kind=="sword" and action.index<2
+	var sweep := absf(action.progress-action.contact)<0.20 if wide else absf(action.progress-action.contact+0.01)<0.15
+	var slash := blade and blade.trail_length>0 and sweep
+	trail.trace(hand_item if slash else null,delta,action.index==2,blade.trail_length if blade else 0.0,wide)
 	if touched: contact.emit(action.kind)

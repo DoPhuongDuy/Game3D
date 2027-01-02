@@ -1,0 +1,27 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/inventory/item_catalog_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+gear_ids = {
+	"sun_hat":1000,"steel_helm":1001,"steel":1002,"hide":1003,"sword":1004,
+	"pick":1005,"spear":1006,"dagger":1007,"shield":1008,"jade":1009,
+	"ruby":1010,"earrings":1011,"bangle":1012,"ring":1013,"chisel":1014
+}
+model_ids = {"door":0,"window":1,"stairs":2,"fence":3,"bed":4,"table":5,"chair":6,"lamp":7,"forge":8,"shelf":9,"solid":10,"chest":11}
+goods = {
+	3000:{"key":"iron_ore","title":"Quặng sắt","type":"material","limit":64,"hint":"Nung với gỗ để lấy sắt.","icon":[
+		"......####......","....##ggss##....","...#ssotgggg#...","..#gssozggkkg#..","..#ggkkggotzg#..","..#kggozgggkk#..","...#kkkkkkkk#...","....########...."]},
+	3001:{"key":"iron","title":"Thỏi sắt","type":"material","limit":64,"hint":"Dùng để rèn công cụ, vũ khí và giáp.","icon":[
+		"......########..",".....#wwwwwwsw#.","....#wwssssssg#.","...#ssssssssgg#.","..##########gg#.",".#sssssssss#g#..",".#ggggggggg##...","..##########...."]},
+	3002:{"key":"fiber","title":"Sợi thực vật","type":"material","limit":64,"hint":"Dệt ba sợi thành một tấm vải.","icon":[
+		"....##...##.....","...#e#..#c#..##.","...#fe##e#..#e#.","....#fee#..#ef#.",".....#fe##eef#..",".....#yyyy###...",".....#ozy#......","....#f#ef#......","....##.##......."]},
+	3003:{"key":"cloth","title":"Vải","type":"material","limit":64,"hint":"May giường và trang bị.","icon":[
+		"...##########...","..#wwwwwwwwws#..",".#wscccccccswg#.",".#swwwwwwwswsg#.",".#ggggggggwwsg#.",".#wsccccccssgg#.","..#wwwwwwwwwg#..","...##########..."]},
+	3004:{"key":"berry","title":"Quả rừng","type":"food","limit":32,"heal":20,"hint":"Cầm rồi nhấp phải để hồi 20 máu.","icon":[
+		"......##..###...","...###fe##ef#...","...#eeffff##....","....##ff##......","...#prr#rrr#....","..#pwr#prrrm#...","..#rrm#rrrmm#...","...#mm#mmm##....","....##rrr#......",".....####......."]},
+	3005:{"key":"pine_seal","title":"Ấn Bến Thông","type":"quest","limit":1,"hint":"Vật phẩm nhiệm vụ · mã pine_seal.","icon":[
+		"......####......",".....#yyyy#.....","....#yo##oy#....","...#oyyyyyyo#...","...#yyeccfyy#...","...#oyeccfyo#...","....#oyyyyo#....",".....#oooo#.....","......####......","......#rr#......","......#mm#......","......####......"]}
+}
+tools = {1005:{"action":"mine","hits":1},1014:{"action":"carve"}}

@@ -20,6 +20,8 @@ const TYPES := [
 	# Hai ID mới 14 và 15, không thay thứ tự phím tắt của kho cũ.
 	preload("res://scripts/voxel/blocks/voi.gd"),
 	preload("res://scripts/voxel/blocks/ngoi.gd"),
+	preload("res://scripts/voxel/blocks/co_savan.gd"),
+	preload("res://scripts/voxel/blocks/bang.gd"),
 ]
 static var _by_id := {}
 static var _by_slot := {}
@@ -47,6 +49,13 @@ static func find(id: int) -> Block:
 ## Công cụ dùng số phím 1–7. ID vật liệu không cần trùng với số phím.
 static func for_slot(slot: int) -> int:
 	return _by_slot.get(slot, 0)
+
+
+## Mọi ID khối đã đăng ký, tăng dần, kể cả không khí.
+static func ids() -> Array:
+	var result := _by_id.keys()
+	result.sort()
+	return result
 
 
 static func slots() -> Array:

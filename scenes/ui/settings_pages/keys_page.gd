@@ -6,11 +6,14 @@ extends RefCounted
 func build(p) -> void:
 	p._title("Phím tắt")
 	var actions := Settings.KEY_DEFAULTS.keys()
-	# Chia 20 thao tác thành hai cột, chừa hàng cuối cho nút lưu và đặt lại.
+	# Tính số hàng từ danh sách thật để phím mới không đè lên hàng đầu.
+	var rows := ceili(actions.size()/2.0)
+	var pitch := mini(46,460/rows)
 	for i in actions.size():
 		var action: String = actions[i]
-		var at := Vector2(p.LEFT_X if i<10 else p.RIGHT_X,116+(i%10)*46)
-		p._button("Key_"+action,int(at.x),int(at.y),p.HALF,p._listen.bind(action))
+		var at := Vector2(p.LEFT_X if i<rows else p.RIGHT_X,116+(i%rows)*pitch)
+		var button: Button = p._button("Key_"+action,int(at.x),int(at.y),p.HALF,p._listen.bind(action))
+		button.size.y = pitch-2
 
 
 func refresh(p) -> void:

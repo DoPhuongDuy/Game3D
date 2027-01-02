@@ -21,7 +21,8 @@ func boot(host: Node) -> bool:
 	_host = host
 	return switch_scene("scene.menu")
 
-func switch_scene(id: String) -> bool:
+## Chọn dữ liệu thế giới trước khi đưa cảnh vào cây để Valley nạp đúng thư mục.
+func switch_scene(id: String, legacy := false) -> bool:
 	if _busy or not is_instance_valid(_host) or id == scene_id:
 		return false
 	if not id.begins_with("scene."):
@@ -41,6 +42,7 @@ func switch_scene(id: String) -> bool:
 	if is_instance_valid(_active):
 		_host.remove_child(_active)
 		_active.queue_free()
+	if id=="scene.preview": next.valley.legacy = legacy
 	_active = next
 	scene_id = id
 	elapsed = 0.0
